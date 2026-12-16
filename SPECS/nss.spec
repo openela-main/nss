@@ -63,7 +63,7 @@ print(string.sub(hash, 0, 16))
 Summary:          Network Security Services
 Name:             nss
 Version:          %{nss_version}
-Release:          5%{?dist}
+Release:          7%{?dist}
 License:          MPLv2.0
 URL:              http://www.mozilla.org/projects/security/pki/nss/
 Requires:         nspr >= %{nspr_version}%{nspr_release}
@@ -199,7 +199,52 @@ Patch66:          nss-3.124-ml-dsa-tls-test.patch
 Patch67:          nss-3.118-ml-dsa-unittests.patch
 Patch68:          nss-3.123-fix-mldsa-import-regeneration.patch
 
-Patch88:          nss-3.124-turn_off_non_dbm_tests.patch
+Patch70:          nss-3.124-turn_off_non_dbm_tests.patch
+
+#
+Patch73:          nss-3.124-add-encap-decap-to-attr-flags.patch
+
+# FIPS fixes that have not been upstreamed
+Patch74:          nss-3.124-mlkem-mldsa-post.patch
+Patch75:          nss-3.124-fix-pkix-policy-issues.patch
+Patch76:          nss-3.124-validation-only-when-system-fips.patch
+Patch77:          nss-3.124-mlkem-clear-variables.patch
+
+#selected upstream bug fixes not in nss-3.124 or nss-3.125
+Patch78:          nss-3.124-fix-RSA-privkey-export-bug-2072045.patch
+Patch79:          nss-3.125-drbg-reseed-after-fork.patch
+
+#selected security and bug fixed for nss-3.125
+Patch80:          nss-3.124-limit-CMS-recursing-bug-2023208.patch
+Patch81:          nss-3.124-CERT_MergeExtension-NULL-ptr-bug-2030561.patch
+Patch82:          nss-3.124-CERT_DecodeAVAValue-int-overflow-bug-2028954.patch
+Patch83:          nss-3.124-PK11_GetWrapKey-bounds-check-bug-2029433.patch
+Patch84:          nss-3.124-AESKeyWrap_EncryptKWP-int-overflow-bug-2029407.patch
+Patch85:          nss-3.124-UpdateBase64Decoder-int-overflow-bug-2027376.patch
+Patch86:          nss-3.124-PK11_TraverseCertsForNicknameInSlot-reject-empty-nickname-bug-2027349.patch
+Patch87:          nss-3.124-validate-ECParams-bug-2027346.patch
+Patch88:          nss-3.124-ssl_CallCustomExtensionSenders-int-overflow-bug-2027373.patch
+Patch89:          nss-3.124-tls13_HkdfExpandLabelGeneral-int-overflow-bug-2027371.patch
+Patch90:          nss-3.124-PK11_UnwrapPrivKey-bound-usageCount-bug-2027362.patch
+Patch91:          nss-3.124-set-tail-pointer-in-slotlist-bug-2027364.patch
+Patch92:          nss-3.124-clear-sec_ci_sid-bug-2030102.patch
+Patch93:          nss-3.124-sftk_IsSafePrime-reject-empty-SECItem-bug-2029453.patch
+Patch94:          nss-3.124-IKE-PRF-int-overflow-bug-2029796.patch
+Patch95:          nss-3.124-NSS_CMSArray_Sort-drop-companion-arrays-bug-2029797.patch
+Patch96:          nss-3.124-SEC_PKCS7DecryptContents-int-overflow-bug-2029807.patch
+Patch97:          nss-3.124-IKE-PRFp-int-overflow-bug-202990.patch
+Patch98:          nss-3.124-NSS_CMSAttributeArray_SetAttr-alloc-space-bug-2030109.patch
+Patch99:          nss-3.124-CKA_CERTIFICATE_TYPE-validate-len-bug-2030563.patch
+Patch100:         nss-3.124-PrepareBitStringForEncoding-bound-input-bug-2030566.patch
+Patch101:         nss-3.124-PK11_TraverseCertsForNicknameInSlot-bound-input-bug-2027325.patch
+Patch102:         nss-3.124-CMS_AuthEnvelopedData-fix-bug-2037078.patch
+Patch103:         nss-3.124-fix-session-crash-bug-1767921.patch
+Patch104:         nss-3.124-lowpbe-int-overflow-bug-205472.patch
+Patch105:         nss-3.124-pk11_GetPBECryptoMechanism-validate-GCM-bug-2054697.patch
+Patch106:         nss-3.124-PK11_Digest-HMAC-trunctation-bug-2054695.patch
+Patch107:         nss-3.124-sec_pkcs5_rc2-validate-input-bug-2054616.patch
+Patch108:         nss-3.124-sftk_doMACInit-fix-setup-bug-2082027.patch
+Patch109:         nss-3.124-sftk_MAC_Init-initialize-context-bug-2082077.patch
 
 %description
 Network Security Services (NSS) is a set of libraries designed to
@@ -372,7 +417,7 @@ export NSS_FIPS_140_3=1
 export NSS_ENABLE_FIPS_INDICATORS=1
 export NSS_DISABLE_KYBER=1
 export NSS_ENABLE_ML_DSA=1
-export NSS_ENABLE_CRMF=1
+export NSS_CYCLES="standard pkix threadunsafe"
 
 # Enable compiler optimizations and disable debugging code
 export BUILD_OPT=1
@@ -997,6 +1042,12 @@ update-crypto-policies --no-reload &> /dev/null || :
 %{_includedir}/nss3/shsign.h
 
 %changelog
+* Tue Nov 17 2026 Bob Relyea <rrelyea@redhat.com> - 3.124.0-7
+- pick up selected upstream bug fixes
+- pick up missing FIPS fixes
+- pick up selected upstream bug and security fixed from nss-3.125
+- pick up selected upstream bug and security fixed from nss-3.125.1
+
 * Mon Jun 8 2026 Bob Relyea <rrelyea@redhat.com> - 3.124.0-5
 - rebase to upstream NSS 3.124
 - backport ml-dsa support that is not upstream yet.

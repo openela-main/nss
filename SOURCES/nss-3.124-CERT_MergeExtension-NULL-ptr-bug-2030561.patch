@@ -1,0 +1,33 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794616232 28800
+#      Fri Nov 13 16:30:32 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID f8829189cde5ffe8bac2cfe3a751f2f8ab9b0db6
+# Parent  c12e907190ddf67e1329b5782cd90264b4dec91a
+nss-3.124-CERT_MergeExtension-NULL-ptr-bug-2030561.patch
+
+diff --git a/lib/certdb/certxutl.c b/lib/certdb/certxutl.c
+--- a/lib/certdb/certxutl.c
++++ b/lib/certdb/certxutl.c
+@@ -366,17 +366,19 @@ CERT_MergeExtensions(void *exthandle, CE
+                     break;
+             } else {
+                 if (SECOID_FindOIDTag(&node->ext->id) == tag) {
+                     break;
+                 }
+             }
+         }
+         if (node == NULL) {
+-            PRBool critical = (ext->critical.len != 0 &&
++            PORT_Assert(ext->critical.len == 0 || ext->critical.data != NULL);
++            PRBool critical = (ext->critical.data != NULL &&
++                               ext->critical.len != 0 &&
+                                ext->critical.data[ext->critical.len - 1] != 0);
+             if (critical && tag == SEC_OID_UNKNOWN) {
+                 PORT_SetError(SEC_ERROR_UNKNOWN_CRITICAL_EXTENSION);
+                 rv = SECFailure;
+                 break;
+             }
+             /* add to list */
+             rv = CERT_AddExtensionByOID(exthandle, &ext->id, &ext->value,

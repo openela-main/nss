@@ -1,0 +1,34 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794616234 28800
+#      Fri Nov 13 16:30:34 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID 91e23b1789154a158f49ac22b58759b0e6a8e19f
+# Parent  a5b49d59a715e05f80be0eb0419142c4db3ce06b
+nss-3.124-PK11_TraverseCertsForNicknameInSlot-reject-empty-nickname-bug-2027349.patch
+
+diff --git a/lib/pk11wrap/pk11cert.c b/lib/pk11wrap/pk11cert.c
+--- a/lib/pk11wrap/pk11cert.c
++++ b/lib/pk11wrap/pk11cert.c
+@@ -2274,16 +2274,21 @@ PK11_TraverseCertsForNicknameInSlot(SECI
+     NSSCertificate **certs;
+     nssList *nameList = NULL;
+     nssTokenSearchType tokenOnly = nssTokenSearchType_TokenOnly;
+     token = PK11Slot_GetNSSToken(slot);
+     if (!token || !nssToken_IsPresent(token)) {
+         (void)nssToken_Destroy(token);
+         return SECSuccess;
+     }
++    if (!nickname || !nickname->data || nickname->len == 0) {
++        (void)nssToken_Destroy(token);
++        PORT_SetError(SEC_ERROR_INVALID_ARGS);
++        return SECFailure;
++    }
+     if (nickname->data[nickname->len - 1] != '\0') {
+         nick = nssUTF8_Create(NULL, nssStringType_UTF8String,
+                               nickname->data, nickname->len);
+         created = PR_TRUE;
+     } else {
+         nick = (NSSUTF8 *)nickname->data;
+     }
+     td = STAN_GetDefaultTrustDomain();

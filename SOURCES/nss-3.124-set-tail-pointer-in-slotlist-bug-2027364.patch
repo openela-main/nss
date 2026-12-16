@@ -1,0 +1,48 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794616236 28800
+#      Fri Nov 13 16:30:36 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID f0b0b0d0539a3fc71079b710d591543999f325ad
+# Parent  08e62a105af8ed3f476e6af98c1a41d978cea865
+nss-3.124-set-tail-pointer-in-slotlist-bug-2027364.patch
+
+diff --git a/lib/pk11wrap/pk11slot.c b/lib/pk11wrap/pk11slot.c
+--- a/lib/pk11wrap/pk11slot.c
++++ b/lib/pk11wrap/pk11slot.c
+@@ -159,16 +159,17 @@ pk11_FreeSlotListStatic(PK11SlotList *li
+         next = le->next;
+         PK11_FreeSlotListElement(list, le);
+     }
+     if (list->lock) {
+         PR_DestroyLock(list->lock);
+     }
+     list->lock = NULL;
+     list->head = NULL;
++    list->tail = NULL;
+ }
+ 
+ /*
+  * if we are freeing the list, we must be the only ones with a pointer
+  * to the list.
+  */
+ void
+ PK11_FreeSlotList(PK11SlotList *list)
+@@ -845,16 +846,17 @@ PK11_RestoreROSession(PK11SlotInfo *slot
+ 
+ /* Init the static built int slot list (should actually integrate
+  * with PK11_NewSlotList */
+ static void
+ pk11_InitSlotListStatic(PK11SlotList *list)
+ {
+     list->lock = PR_NewLock();
+     list->head = NULL;
++    list->tail = NULL;
+ }
+ 
+ /* initialize the system slotlists */
+ SECStatus
+ PK11_InitSlotLists(void)
+ {
+     pk11_InitSlotListStatic(&pk11_seedSlotList);
+     pk11_InitSlotListStatic(&pk11_camelliaSlotList);

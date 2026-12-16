@@ -1,0 +1,36 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794616234 28800
+#      Fri Nov 13 16:30:34 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID a1306bb94706098f8de10d1e2e596d4f0285da60
+# Parent  469ea30cc469e6d6c1105b5a628a3d6de70bc0a7
+nss-3.124-ssl_CallCustomExtensionSenders-int-overflow-bug-2027373.patch
+
+diff --git a/lib/ssl/ssl3ext.c b/lib/ssl/ssl3ext.c
+--- a/lib/ssl/ssl3ext.c
++++ b/lib/ssl/ssl3ext.c
+@@ -722,17 +722,22 @@ ssl_CallCustomExtensionSenders(sslSocket
+         sslCustomExtensionHooks *hook =
+             (sslCustomExtensionHooks *)cursor;
+         PRBool append = PR_FALSE;
+         unsigned int len = 0;
+ 
+         if (hook->writer) {
+             /* The writer writes directly into |buf|.  Provide space that allows
+              * for the existing extensions, any tail, plus type and length. */
+-            unsigned int space = buf->space - (buf->len + tail.len + 4);
++            unsigned int used = buf->len + tail.len + 4;
++            if (used > buf->space) {
++                PORT_SetError(SEC_ERROR_APPLICATION_CALLBACK_ERROR);
++                goto loser;
++            }
++            unsigned int space = buf->space - used;
+             append = (*hook->writer)(ss->fd, message,
+                                      buf->buf + buf->len + 4, &len, space,
+                                      hook->writerArg);
+             if (len > space) {
+                 PORT_SetError(SEC_ERROR_APPLICATION_CALLBACK_ERROR);
+                 goto loser;
+             }
+         }
