@@ -1,0 +1,58 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794937961 28800
+#      Tue Nov 17 09:52:41 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID 6d23eefd153d6ac3a999e7e4b6ea2a88a677316d
+# Parent  e1d714bc99f4d17286494c7b6894436d7d3fb58a
+nss-3.124-sec_pkcs5_rc2-validate-input-bug-2054616.patch
+
+diff --git a/lib/softoken/lowpbe.c b/lib/softoken/lowpbe.c
+--- a/lib/softoken/lowpbe.c
++++ b/lib/softoken/lowpbe.c
+@@ -1518,29 +1518,37 @@ sec_pkcs5_rc2(SECItem *key, SECItem *iv,
+ 
+             if (ctxt != NULL) {
+                 rv = (encrypt ? RC2_Encrypt : RC2_Decrypt)(
+                     ctxt, dest->data, &dest->len,
+                     dup_src->len + 64, dup_src->data, dup_src->len);
+ 
+                 /* assumes 8 byte blocks  -- remove padding */
+                 if ((rv == SECSuccess) && (encrypt != PR_TRUE)) {
+-                    pad = dest->data[dest->len - 1];
+-                    if ((pad > 0) && (pad <= 8)) {
+-                        if (dest->data[dest->len - pad] != pad) {
++                    /* a padded plaintext holds at least one block; an empty
++                     * decryption result would make dest->len - 1 wrap. */
++                    if (dest->len < 8 /* RC2_BLOCK_SIZE */) {
++                        PORT_SetError(SEC_ERROR_BAD_PASSWORD);
++                        rv = SECFailure;
++                    } else {
++                        pad = dest->data[dest->len - 1];
++                        if ((pad > 0) && (pad <= 8)) {
++                            if (dest->data[dest->len - pad] != pad) {
++                                PORT_SetError(SEC_ERROR_BAD_PASSWORD);
++                                rv = SECFailure;
++                            } else {
++                                dest->len -= pad;
++                            }
++                        } else {
+                             PORT_SetError(SEC_ERROR_BAD_PASSWORD);
+                             rv = SECFailure;
+-                        } else {
+-                            dest->len -= pad;
+                         }
+-                    } else {
+-                        PORT_SetError(SEC_ERROR_BAD_PASSWORD);
+-                        rv = SECFailure;
+                     }
+                 }
++                RC2_DestroyContext(ctxt, PR_TRUE);
+             }
+         }
+     }
+ 
+     if ((rv != SECSuccess) && (dest != NULL)) {
+         SECITEM_ZfreeItem(dest, PR_TRUE);
+         dest = NULL;
+     }

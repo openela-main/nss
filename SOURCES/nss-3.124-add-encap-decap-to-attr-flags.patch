@@ -1,0 +1,35 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794614321 28800
+#      Fri Nov 13 15:58:41 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID fb5fbcbb78482d28b0c56fa6227f809f9df5f422
+# Parent  fb2e515f99bca703c885071ae553e0d86706c9bf
+nss-3.124-add-encap-decap-to-attr-flags.patch
+
+diff --git a/lib/softoken/pkcs11u.c b/lib/softoken/pkcs11u.c
+--- a/lib/softoken/pkcs11u.c
++++ b/lib/softoken/pkcs11u.c
+@@ -2393,16 +2393,22 @@ sftk_AttributeToFlags(CK_ATTRIBUTE_TYPE 
+             flags = CKF_VERIFY;
+             break;
+         case CKA_VERIFY_RECOVER:
+             flags = CKF_VERIFY_RECOVER;
+             break;
+         case CKA_DERIVE:
+             flags = CKF_DERIVE;
+             break;
++        case CKA_ENCAPSULATE:
++            flags = CKF_ENCAPSULATE;
++            break;
++        case CKA_DECAPSULATE:
++            flags = CKF_DECAPSULATE;
++            break;
+         /* fake attribute to select digesting */
+         case CKA_DIGEST:
+             flags = CKF_DIGEST;
+             break;
+         /* fake attribute to select key gen */
+         case CKA_NSS_GENERATE:
+             flags = CKF_GENERATE;
+             break;

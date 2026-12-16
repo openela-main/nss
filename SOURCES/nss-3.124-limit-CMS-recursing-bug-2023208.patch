@@ -1,0 +1,321 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794616231 28800
+#      Fri Nov 13 16:30:31 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID c12e907190ddf67e1329b5782cd90264b4dec91a
+# Parent  5dff74361b7cc176ea4fe68891e0fcf984eea0b3
+nss-3.124-limit-CMS-recursing-bug-2023208.patch
+
+diff --git a/cpputil/der_encode.h b/cpputil/der_encode.h
+new file mode 100644
+--- /dev/null
++++ b/cpputil/der_encode.h
+@@ -0,0 +1,48 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this file,
++ * You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#ifndef der_encode_h__
++#define der_encode_h__
++
++#include <cstdint>
++#include <initializer_list>
++#include <vector>
++
++namespace nss_test {
++
++using Bytes = std::vector<uint8_t>;
++
++inline Bytes DerLen(size_t n) {
++  if (n < 0x80) return {static_cast<uint8_t>(n)};
++  if (n < 0x100) return {0x81, static_cast<uint8_t>(n)};
++  if (n < 0x10000)
++    return {0x82, static_cast<uint8_t>(n >> 8), static_cast<uint8_t>(n)};
++  return {0x83, static_cast<uint8_t>(n >> 16), static_cast<uint8_t>(n >> 8),
++          static_cast<uint8_t>(n)};
++}
++
++inline Bytes DerTagged(uint8_t tag, const Bytes& body) {
++  Bytes r = {tag};
++  Bytes len = DerLen(body.size());
++  r.insert(r.end(), len.begin(), len.end());
++  r.insert(r.end(), body.begin(), body.end());
++  return r;
++}
++
++inline Bytes Cat(std::initializer_list<Bytes> parts) {
++  Bytes r;
++  for (const auto& p : parts) r.insert(r.end(), p.begin(), p.end());
++  return r;
++}
++
++inline Bytes Seq(const Bytes& b) { return DerTagged(0x30, b); }
++inline Bytes Ctx0(const Bytes& b) { return DerTagged(0xa0, b); }
++inline Bytes OctetStr(const Bytes& b) { return DerTagged(0x04, b); }
++inline Bytes OidVal(const uint8_t* oid, size_t len) {
++  return DerTagged(0x06, Bytes(oid, oid + len));
++}
++
++}  // namespace nss_test
++
++#endif  // der_encode_h__
+diff --git a/gtests/smime_gtest/smime_gtest.gyp b/gtests/smime_gtest/smime_gtest.gyp
+--- a/gtests/smime_gtest/smime_gtest.gyp
++++ b/gtests/smime_gtest/smime_gtest.gyp
+@@ -11,16 +11,17 @@
+       'target_name': 'smime_gtest',
+       'type': 'executable',
+       'sources': [
+         'smime_unittest.cc',
+         '<(DEPTH)/gtests/common/gtests.cc'
+       ],
+       'dependencies': [
+         '<(DEPTH)/exports.gyp:nss_exports',
++        '<(DEPTH)/cpputil/cpputil.gyp:cpputil',
+         '<(DEPTH)/gtests/google_test/google_test.gyp:gtest',
+         '<(DEPTH)/lib/util/util.gyp:nssutil3',
+         '<(DEPTH)/lib/nss/nss.gyp:nss3',
+         '<(DEPTH)/lib/smime/smime.gyp:smime',
+         '<(DEPTH)/lib/ssl/ssl.gyp:ssl3',
+       ]
+     }
+   ],
+diff --git a/gtests/smime_gtest/smime_unittest.cc b/gtests/smime_gtest/smime_unittest.cc
+--- a/gtests/smime_gtest/smime_unittest.cc
++++ b/gtests/smime_gtest/smime_unittest.cc
+@@ -8,17 +8,19 @@
+ 
+ #if !defined(_WIN32) && defined(__LP64__)
+ #include <cstring>
+ #include <sys/mman.h>
+ #endif
+ 
+ #include "gtest/gtest.h"
+ 
++#include "der_encode.h"
+ #include "scoped_ptrs_smime.h"
++#include "secoid.h"
+ #include "smime.h"
+ 
+ namespace nss_test {
+ 
+ // See bug 1507174; this is a CMS serialization (RFC 5652) that claims to be
+ // 12336 bytes long, which ensures CMS validates the streaming decoder's
+ // incorrect length.
+ static const unsigned char kHugeLenAsn1[] = {
+@@ -235,9 +237,56 @@ TEST_F(SMimeTest, CmsDecoderRejectsOvers
+ 
+   EXPECT_NE(SECSuccess, rv);
+   if (msg) {
+     NSS_CMSMessage_Destroy(msg);
+   }
+ }
+ #endif  // !defined(_WIN32) && defined(__LP64__)
+ 
++// Helper functions for DeepNestingRejected and ShallowNestingNotRejected
++static Bytes NssOid(SECOidTag tag) {
++  const SECOidData* od = SECOID_FindOIDByTag(tag);
++  return OidVal(od->oid.data, od->oid.len);
++}
++
++static Bytes MakeNestedDigestedData(int levels) {
++  Bytes alg = Seq(NssOid(SEC_OID_SHA1));
++
++  // Innermost DigestedData: version 0 (NSS_CMS_DIGESTED_DATA_VERSION_DATA),
++  // eContentType=id-data so nss_cms_before_data() returns early without
++  // creating a child decoder.
++  Bytes encap = Seq(Cat({NssOid(SEC_OID_PKCS7_DATA), Ctx0(OctetStr({0x00}))}));
++  Bytes dd = Seq(
++      Cat({Bytes{0x02, 0x01, 0x00}, alg, encap, OctetStr(Bytes(20, 0x00))}));
++
++  // Each wrapper level uses version 2 (NSS_CMS_DIGESTED_DATA_VERSION_ENCAP)
++  // because its eContentType is id-digestedData, not id-data.
++  for (int i = 1; i < levels; i++) {
++    encap = Seq(Cat({NssOid(SEC_OID_PKCS7_DIGESTED_DATA), Ctx0(OctetStr(dd))}));
++    dd = Seq(
++        Cat({Bytes{0x02, 0x01, 0x02}, alg, encap, OctetStr(Bytes(20, 0x00))}));
++  }
++
++  // Root ContentInfo wrapper (not itself a DigestedData level).
++  return Seq(Cat({NssOid(SEC_OID_PKCS7_DIGESTED_DATA), Ctx0(dd)}));
++}
++
++// Bug 2023208: a CMS message whose nesting depth exceeds
++// NSS_CMS_MAX_NESTING_DEPTH must be rejected cleanly by the setup-time check in
++// nss_cms_before_data().
++TEST_F(SMimeTest, DeepNestingRejected) {
++  Bytes der = MakeNestedDigestedData(40);
++  SECItem item = {siBuffer, der.data(), static_cast<unsigned int>(der.size())};
++  ScopedNSSCMSMessage msg(NSS_CMSMessage_CreateFromDER(
++      &item, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr));
++  EXPECT_EQ(nullptr, msg.get());
++}
++
++TEST_F(SMimeTest, ShallowNestingNotRejected) {
++  Bytes der = MakeNestedDigestedData(3);
++  SECItem item = {siBuffer, der.data(), static_cast<unsigned int>(der.size())};
++  ScopedNSSCMSMessage msg(NSS_CMSMessage_CreateFromDER(
++      &item, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr));
++  EXPECT_NE(nullptr, msg.get());
++}
++
+ }  // namespace nss_test
+diff --git a/lib/smime/cmsdecode.c b/lib/smime/cmsdecode.c
+--- a/lib/smime/cmsdecode.c
++++ b/lib/smime/cmsdecode.c
+@@ -24,16 +24,17 @@ struct NSSCMSDecoderContextStr {
+     NSSCMSDecoderContext *childp7dcx; /* inner CMS decoder context */
+     PRBool saw_contents;
+     int error;
+     NSSCMSContentCallback cb;
+     void *cb_arg;
+     PRBool first_decoded;
+     PRBool need_indefinite_finish;
+     unsigned int max_asn_len;
++    unsigned int depth; /* nesting depth of this decoder context */
+ };
+ 
+ struct NSSCMSDecoderDataStr {
+     SECItem data; /* must be first */
+     unsigned int totalBufferSize;
+ };
+ 
+ typedef struct NSSCMSDecoderDataStr NSSCMSDecoderData;
+@@ -48,16 +49,18 @@ static void nss_cms_decoder_update(void 
+ static void nss_cms_decoder_work_data(NSSCMSDecoderContext *p7dcx,
+                                       const unsigned char *data,
+                                       unsigned long len,
+                                       PRBool final);
+ static NSSCMSDecoderData *nss_cms_create_decoder_data(PLArenaPool *poolp);
+ 
+ extern const SEC_ASN1Template NSSCMSMessageTemplate[];
+ 
++#define NSS_CMS_MAX_NESTING_DEPTH 32
++
+ void
+ nss_cms_set_max_asn_length(NSSCMSDecoderContext *p7dcx, unsigned int max_asn_len)
+ {
+     p7dcx->max_asn_len = max_asn_len;
+     if (p7dcx->dcx && max_asn_len) {
+         SEC_ASN1DecoderSetMaximumElementSize(p7dcx->dcx, max_asn_len);
+     }
+ }
+@@ -256,16 +259,21 @@ nss_cms_before_data(NSSCMSDecoderContext
+             return SECFailure;
+ 
+         p7dcx->childp7dcx = NULL;
+         return SECSuccess;
+     }
+ 
+     /* set up inner decoder */
+ 
++    if (p7dcx->depth >= NSS_CMS_MAX_NESTING_DEPTH) {
++        PORT_SetError(SEC_ERROR_BAD_DATA);
++        return SECFailure;
++    }
++
+     if ((template = NSS_CMSUtil_GetTemplateByTypeTag(childtype)) == NULL)
+         return SECFailure;
+ 
+     childp7dcx = PORT_ArenaZNew(poolp, NSSCMSDecoderContext);
+     if (childp7dcx == NULL)
+         return SECFailure;
+ 
+     mark = PORT_ArenaMark(poolp);
+@@ -292,16 +300,17 @@ nss_cms_before_data(NSSCMSDecoderContext
+     /* the new decoder needs to notify, too */
+     SEC_ASN1DecoderSetNotifyProc(childp7dcx->dcx, nss_cms_decoder_notify,
+                                  childp7dcx);
+ 
+     /* tell the parent decoder that it needs to feed us the content data */
+     p7dcx->childp7dcx = childp7dcx;
+ 
+     childp7dcx->type = childtype; /* our type */
++    childp7dcx->depth = p7dcx->depth + 1;
+ 
+     childp7dcx->cmsg = p7dcx->cmsg; /* backpointer to root message */
+ 
+     /* should the child decoder encounter real data,
+     ** it must give it to the caller
+     */
+     childp7dcx->cb = p7dcx->cb;
+     childp7dcx->cb_arg = p7dcx->cb_arg;
+@@ -345,16 +354,23 @@ nss_cms_after_data(NSSCMSDecoderContext 
+                 static const char lbuf[2] = { 0, 0 };
+                 NSS_CMSDecoder_Update(childp7dcx, lbuf, sizeof(lbuf));
+                 childp7dcx->need_indefinite_finish = PR_FALSE;
+             }
+ 
+             rv = nss_cms_after_end(childp7dcx);
+             if (rv != SECSuccess)
+                 goto done;
++        } else if (childp7dcx->error) {
++            /* The child decoder already tore itself down via the
++             * NSS_CMSDecoder_Update() error path (dcx set to NULL) but
++             * recorded an error — propagate it rather than silently ignoring
++             * it and treating the parent content as successfully decoded. */
++            PORT_SetError(childp7dcx->error);
++            goto done;
+         }
+         p7dcx->childp7dcx = NULL;
+     }
+ 
+     switch (p7dcx->type) {
+         case SEC_OID_PKCS7_SIGNED_DATA:
+             /* this will finish the digests and verify */
+             rv = NSS_CMSSignedData_Decode_AfterData(p7dcx->content.signedData);
+@@ -379,23 +395,28 @@ nss_cms_after_data(NSSCMSDecoderContext 
+                                                             p7dcx->content.genericData);
+             break;
+     }
+ done:
+     return rv;
+ }
+ 
+ static SECStatus
+-nss_cms_after_end(NSSCMSDecoderContext *p7dcx)
++nss_cms_after_end_inner(NSSCMSDecoderContext *p7dcx, unsigned int depth)
+ {
+     SECStatus rv = SECSuccess, rv1 = SECSuccess, rv2 = SECSuccess;
+ 
++    if (depth > NSS_CMS_MAX_NESTING_DEPTH) {
++        PORT_SetError(SEC_ERROR_BAD_DATA);
++        return SECFailure;
++    }
++
+     /* Finish any child decoders */
+     if (p7dcx->childp7dcx) {
+-        rv1 = nss_cms_after_end(p7dcx->childp7dcx) != SECSuccess;
++        rv1 = nss_cms_after_end_inner(p7dcx->childp7dcx, depth + 1) != SECSuccess;
+         p7dcx->childp7dcx = NULL;
+     }
+     /* Finish our asn1 decoder */
+     if (p7dcx->dcx) {
+         rv2 = SEC_ASN1DecoderFinish(p7dcx->dcx);
+         p7dcx->dcx = NULL;
+     }
+     if (rv1 != SECSuccess || rv2 != SECSuccess || p7dcx->error != 0) {
+@@ -427,16 +448,22 @@ nss_cms_after_end(NSSCMSDecoderContext *
+         default:
+             rv = NSS_CMSGenericWrapperData_Decode_AfterEnd(p7dcx->type,
+                                                            p7dcx->content.genericData);
+             break;
+     }
+     return rv;
+ }
+ 
++static SECStatus
++nss_cms_after_end(NSSCMSDecoderContext *p7dcx)
++{
++    return nss_cms_after_end_inner(p7dcx, 0);
++}
++
+ /*
+  * nss_cms_decoder_work_data - handle decoded data bytes.
+  *
+  * This function either decrypts the data if needed, and/or calculates digests
+  * on it, then either stores it or passes it on to the next level decoder.
+  */
+ static void
+ nss_cms_decoder_work_data(NSSCMSDecoderContext *p7dcx,

@@ -1,0 +1,35 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794616236 28800
+#      Fri Nov 13 16:30:36 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID 258d56fd6f733621542edd74ff99ac29098b6640
+# Parent  f0b0b0d0539a3fc71079b710d591543999f325ad
+nss-3.124-clear-sec_ci_sid-bug-2030102.patch
+
+diff --git a/lib/ssl/sslcon.c b/lib/ssl/sslcon.c
+--- a/lib/ssl/sslcon.c
++++ b/lib/ssl/sslcon.c
+@@ -159,16 +159,22 @@ ssl_BeginClientHandshake(sslSocket *ss)
+     }
+ 
+     if (sid) {
+         if (sid->version >= ss->vrange.min && sid->version <= ss->vrange.max) {
+             PORT_Assert(!ss->sec.localCert);
+             ss->sec.localCert = CERT_DupCertificate(sid->localCert);
+         } else {
+             ssl_UncacheSessionID(ss);
++            if (ss->sec.ci.sid == sid) {
++                /* sid aliases ss->sec.ci.sid (external cache); clear it so
++                 * the socket cannot hold a dangling pointer if the
++                 * ssl3_NewSessionID allocation below fails. */
++                ss->sec.ci.sid = NULL;
++            }
+             ssl_FreeSID(sid);
+             sid = NULL;
+         }
+     }
+     if (!sid) {
+         sid = ssl3_NewSessionID(ss, PR_FALSE);
+         if (!sid) {
+             goto loser;

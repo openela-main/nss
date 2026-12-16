@@ -1,0 +1,39 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794616237 28800
+#      Fri Nov 13 16:30:37 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID 98045650c1f25ab6041b2d3db99d929785232511
+# Parent  ecd92dde40d92c37bf30fc176fc9046b5b3aa41a
+nss-3.124-IKE-PRF-int-overflow-bug-2029796.patch
+
+diff --git a/lib/softoken/sftkike.c b/lib/softoken/sftkike.c
+--- a/lib/softoken/sftkike.c
++++ b/lib/softoken/sftkike.c
+@@ -465,16 +465,26 @@ sftk_ike_prf(CK_SESSION_HANDLE hSession,
+     SFTKObject *newKeyObj = NULL;
+     unsigned char outKeyData[HASH_LENGTH_MAX];
+     unsigned char *newInKey = NULL;
+     unsigned int newInKeySize = 0;
+     unsigned int macSize;
+     CK_RV crv = CKR_OK;
+     prfContext context;
+ 
++    /* Bound the caller-supplied nonce lengths so that ulNiLen + ulNrLen can
++     * never overflow or be truncated when stored in the unsigned-int
++     * newInKeySize used to size the Ni||Nr concatenation buffer below.
++     * IKE nonces are at most 256 octets (RFC 7296 section 2.10) and IKE
++     * payload length fields are 16-bit, so 0xffff is far above any
++     * legitimate value. */
++    if (params->ulNiLen > 0xffff || params->ulNrLen > 0xffff) {
++        return CKR_MECHANISM_PARAM_INVALID;
++    }
++
+     crv = prf_setup(&context, params->prfMechanism);
+     if (crv != CKR_OK) {
+         return crv;
+     }
+     macSize = prf_length(&context);
+     if ((params->bDataAsKey) && (params->bRekey)) {
+         return CKR_ARGUMENTS_BAD;
+     }

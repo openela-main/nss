@@ -1,0 +1,83 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794615423 28800
+#      Fri Nov 13 16:17:03 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID 07dc06c5dba939daf6756f5915592cdcbe1fe141
+# Parent  a0300eac2928be8405d3271ebb2264302251afb4
+nss-3.124-fix-RSA-privkey-export-bug-2072045.patch
+
+diff --git a/lib/pk11wrap/pk11akey.c b/lib/pk11wrap/pk11akey.c
+--- a/lib/pk11wrap/pk11akey.c
++++ b/lib/pk11wrap/pk11akey.c
+@@ -1151,43 +1151,43 @@ static SECKEYPrivateKey *
+ pk11_loadPrivKeyWithFlags(PK11SlotInfo *slot, SECKEYPrivateKey *privKey,
+                           SECKEYPublicKey *pubKey, PK11AttrFlags attrFlags)
+ {
+     CK_ATTRIBUTE privTemplate[] = {
+         /* class must be first */
+         { CKA_CLASS, NULL, 0 },
+         { CKA_KEY_TYPE, NULL, 0 },
+         { CKA_ID, NULL, 0 },
+-        /* RSA - the attributes below will be replaced for other
+-         *       key types.
++        /* RSA - only place the RSA attributes below
++         *       they will be replaced for other
++         *       key types. We assume no key has more attributes
++         *       than RSA.
+          */
+         { CKA_MODULUS, NULL, 0 },
+         { CKA_PRIVATE_EXPONENT, NULL, 0 },
+         { CKA_PUBLIC_EXPONENT, NULL, 0 },
+         { CKA_PRIME_1, NULL, 0 },
+         { CKA_PRIME_2, NULL, 0 },
+         { CKA_EXPONENT_1, NULL, 0 },
+         { CKA_EXPONENT_2, NULL, 0 },
+         { CKA_COEFFICIENT, NULL, 0 },
+         { CKA_DECRYPT, NULL, 0 },
+-        { CKA_DERIVE, NULL, 0 },
+         { CKA_SIGN, NULL, 0 },
+         { CKA_SIGN_RECOVER, NULL, 0 },
+         { CKA_UNWRAP, NULL, 0 },
+-        { CKA_DECAPSULATE, NULL, 0 },
+         /* reserve space for the attributes that may be
+          * specified in attrFlags */
+         { CKA_TOKEN, NULL, 0 },
+         { CKA_PRIVATE, NULL, 0 },
+         { CKA_MODIFIABLE, NULL, 0 },
+         { CKA_SENSITIVE, NULL, 0 },
+         { CKA_EXTRACTABLE, NULL, 0 },
+-        { CKA_PARAMETER_SET, NULL, 0 },
+-        { CKA_SEED, NULL, 0 },
+-#define NUM_RESERVED_ATTRS 5 /* number of reserved attributes above */
++#define NUM_RESERVED_ATTRS 5 /* number of reserved attributes above if \
++                              * new non_rsa attributes are added, you  \
++                              * must adjust this value */
+     };
+     CK_BBOOL cktrue = CK_TRUE;
+     CK_BBOOL ckfalse = CK_FALSE;
+     CK_ATTRIBUTE *attrs = NULL, *ap;
+     const int templateSize = sizeof(privTemplate) / sizeof(privTemplate[0]);
+     PLArenaPool *arena;
+     CK_OBJECT_HANDLE objectID;
+     int i, count = 0;
+@@ -1314,16 +1314,19 @@ pk11_loadPrivKeyWithFlags(PK11SlotInfo *
+             break;
+     }
+ 
+     if (count == 0) {
+         PORT_SetError(SEC_ERROR_LIBRARY_FAILURE);
+         return NULL;
+     }
+ 
++    /* This would be a programming error */
++    PR_ASSERT(count <= (templateSize - NUM_RESERVED_ATTRS));
++
+     arena = PORT_NewArena(DER_DEFAULT_CHUNKSIZE);
+     if (arena == NULL)
+         return NULL;
+     /*
+      * read out the old attributes.
+      */
+     crv = PK11_GetAttributes(arena, privKey->pkcs11Slot, privKey->pkcs11ID,
+                              privTemplate, count);

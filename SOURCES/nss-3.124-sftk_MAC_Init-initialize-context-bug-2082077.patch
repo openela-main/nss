@@ -1,0 +1,45 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794937962 28800
+#      Tue Nov 17 09:52:42 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID 6c26f9dcbdbfcc5639e09ed6386930e26e679cbe
+# Parent  57cfb999217002b35de76f0243a9a83146227b65
+nss-3.124-sftk_MAC_Init-initialize-context-bug-2082077.patch
+
+diff --git a/lib/softoken/sftkhmac.c b/lib/softoken/sftkhmac.c
+--- a/lib/softoken/sftkhmac.c
++++ b/lib/softoken/sftkhmac.c
+@@ -228,28 +228,32 @@ sftk_MAC_Create(CK_MECHANISM_TYPE mech, 
+     *ret_ctx = PORT_New(sftk_MACCtx);
+     if (*ret_ctx == NULL) {
+         return CKR_HOST_MEMORY;
+     }
+ 
+     ret = sftk_MAC_Init(*ret_ctx, mech, key);
+     if (ret != CKR_OK) {
+         sftk_MAC_DestroyContext(*ret_ctx, PR_TRUE);
++        *ret_ctx = NULL;
+     }
+ 
+     return ret;
+ }
+ 
+ CK_RV
+ sftk_MAC_Init(sftk_MACCtx *ctx, CK_MECHANISM_TYPE mech, SFTKObject *key)
+ {
+     SFTKAttribute *keyval = NULL;
+     PRBool isFIPS = sftk_isFIPS(key->slot->slotID);
+     CK_RV ret = CKR_OK;
+ 
++    /* Clear the context before use. */
++    PORT_Memset(ctx, 0, sizeof(*ctx));
++
+     /* Find the actual value of the key. */
+     keyval = sftk_FindAttribute(key, CKA_VALUE);
+     if (keyval == NULL) {
+         ret = CKR_KEY_SIZE_RANGE;
+         goto done;
+     }
+ 
+     ret = sftk_MAC_InitRaw(ctx, mech,

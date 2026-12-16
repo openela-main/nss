@@ -1,0 +1,37 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794616240 28800
+#      Fri Nov 13 16:30:40 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID 8c3f31a747dbbaac65b76aab7df9f23371ffc0be
+# Parent  83e3b749a17f75fec7c7887adb49fe3d9dcf5377
+nss-3.124-PrepareBitStringForEncoding-bound-input-bug-2030566.patch
+
+diff --git a/lib/certdb/certxutl.c b/lib/certdb/certxutl.c
+--- a/lib/certdb/certxutl.c
++++ b/lib/certdb/certxutl.c
+@@ -247,16 +247,24 @@ CERT_EncodeAndAddExtension(void *exthand
+ }
+ 
+ void
+ PrepareBitStringForEncoding(SECItem *bitsmap, SECItem *value)
+ {
+     unsigned char onebyte;
+     unsigned int i, len = 0;
+ 
++    /* An empty bit string has no bits set; emit an empty value rather than
++     * reading value->data and reporting a length of 1. */
++    if (value->len == 0) {
++        bitsmap->data = NULL;
++        bitsmap->len = 0;
++        return;
++    }
++
+     /* to prevent warning on some platform at compile time */
+     onebyte = '\0';
+     /* Get the position of the right-most turn-on bit */
+     for (i = 0; i < (value->len) * 8; ++i) {
+         if (i % 8 == 0)
+             onebyte = value->data[i / 8];
+         if (onebyte & 0x80)
+             len = i;

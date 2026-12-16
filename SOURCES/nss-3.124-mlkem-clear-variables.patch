@@ -1,0 +1,153 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794615223 28800
+#      Fri Nov 13 16:13:43 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID a0300eac2928be8405d3271ebb2264302251afb4
+# Parent  fb5fbcbb78482d28b0c56fa6227f809f9df5f422
+nss-3.124-mlkem-clear-variables.patch
+
+diff --git a/lib/freebl/kyber.c b/lib/freebl/kyber.c
+--- a/lib/freebl/kyber.c
++++ b/lib/freebl/kyber.c
+@@ -4,16 +4,17 @@
+ 
+ #ifdef FREEBL_NO_DEPEND
+ #include "stubs.h"
+ #endif
+ 
+ #include <stdbool.h>
+ 
+ #include "blapi.h"
++#include "blapii.h"
+ #include "secerr.h"
+ #include "secitem.h"
+ 
+ #include "kyber-pqcrystals-ref.h"
+ #include "kyber.h"
+ #include "verified/internal/libcrux_core.h"
+ #include "verified/libcrux_mlkem768_portable.h"
+ #include "verified/libcrux_mlkem768.h"
+@@ -183,32 +184,42 @@ Kyber_NewKey(KyberParams params, const S
+         }
+         coins = randbuf;
+     }
+     NSS_CLASSIFY(coins, KYBER_KEYPAIR_COIN_BYTES);
+     if (params == params_ml_kem768 || params == params_ml_kem768_test_mode) {
+         libcrux_ml_kem_mlkem768_MlKem768KeyPair keys = libcrux_ml_kem_mlkem768_portable_generate_key_pair(coins);
+         memcpy(pubkey->data, keys.pk.value, KYBER768_PUBLIC_KEY_BYTES);
+         memcpy(privkey->data, keys.sk.value, KYBER768_PRIVATE_KEY_BYTES);
++        PORT_SafeZero(&keys, sizeof(keys));
+     } else if (params == params_ml_kem1024 || params == params_ml_kem1024_test_mode) {
+         libcrux_ml_kem_mlkem1024_MlKem1024KeyPair keys = libcrux_ml_kem_mlkem1024_portable_generate_key_pair(coins);
+         memcpy(pubkey->data, keys.pk.value, MLKEM1024_PUBLIC_KEY_BYTES);
+         memcpy(privkey->data, keys.sk.value, MLKEM1024_PRIVATE_KEY_BYTES);
++        PORT_SafeZero(&keys, sizeof(keys));
+     } else if (params == params_kyber768_round3 || params == params_kyber768_round3_test_mode) {
+ #ifdef NSS_DISABLE_KYBER
+         PORT_SetError(SEC_ERROR_INVALID_ALGORITHM);
+         return SECFailure;
+ #else
+         pqcrystals_kyber768_ref_keypair_derand(pubkey->data, privkey->data, coins);
+ #endif
+     } else {
+         /* unreachable */
+         PORT_SetError(SEC_ERROR_LIBRARY_FAILURE);
++        if (coins == randbuf) {
++            PORT_SafeZero(randbuf, sizeof(randbuf));
++        }
+         return SECFailure;
+     }
++    /* manual max stack count 68000 */
++    BLAPI_CLEAR_STACK(70000);
++    if (coins == randbuf) {
++        PORT_SafeZero(randbuf, sizeof(randbuf));
++    }
+     NSS_DECLASSIFY(pubkey->data, pubkey->len);
+     return SECSuccess;
+ }
+ 
+ SECStatus
+ Kyber_Encapsulate(KyberParams params, const SECItem *enc_seed, const SECItem *pubkey, SECItem *ciphertext, SECItem *secret)
+ {
+     if (!valid_params(params)) {
+@@ -227,59 +238,75 @@ Kyber_Encapsulate(KyberParams params, co
+         coins = enc_seed->data;
+     } else {
+         if (RNG_GenerateGlobalRandomBytes(randbuf, sizeof randbuf) != SECSuccess) {
+             PORT_SetError(SEC_ERROR_NEED_RANDOM);
+             return SECFailure;
+         }
+         coins = randbuf;
+     }
++    SECStatus rv = SECSuccess;
+     NSS_CLASSIFY(coins, KYBER_ENC_COIN_BYTES);
+     if (params == params_ml_kem768 || params == params_ml_kem768_test_mode) {
+         /* shouldn't this just use the typedef im libcrux_mlkem768.h? */
+         libcrux_ml_kem_mlkem768_MlKem768PublicKey pk_value;
+         memcpy(pk_value.value, pubkey->data, KYBER768_PUBLIC_KEY_BYTES);
+ 
+         bool valid_pk = libcrux_ml_kem_mlkem768_portable_validate_public_key(&pk_value);
+         if (!valid_pk) {
++            PORT_SafeZero(&pk_value, sizeof(pk_value));
+             PORT_SetError(SEC_ERROR_INVALID_ARGS);
+-            return SECFailure;
++            rv = SECFailure;
++            goto loser;
+         }
+ 
+         tuple_c2 encap = libcrux_ml_kem_mlkem768_portable_encapsulate(&pk_value, coins);
+         memcpy(ciphertext->data, encap.fst.value, KYBER768_CIPHERTEXT_BYTES);
+         memcpy(secret->data, encap.snd, KYBER_SHARED_SECRET_BYTES);
++        PORT_SafeZero(&pk_value, sizeof(pk_value));
++        PORT_SafeZero(&encap, sizeof(encap));
+     } else if (params == params_ml_kem1024 || params == params_ml_kem1024_test_mode) {
+         /* shouldn't this just use the typedef im libcrux_mlkem1024.h? */
+         libcrux_ml_kem_mlkem1024_MlKem1024PublicKey pk_value;
+         memcpy(pk_value.value, pubkey->data, MLKEM1024_PUBLIC_KEY_BYTES);
+ 
+         bool valid_pk = libcrux_ml_kem_mlkem1024_portable_validate_public_key(&pk_value);
+         if (!valid_pk) {
++            PORT_SafeZero(&pk_value, sizeof(pk_value));
+             PORT_SetError(SEC_ERROR_INVALID_ARGS);
+-            return SECFailure;
++            rv = SECFailure;
++            goto loser;
+         }
+ 
+         tuple_fa encap = libcrux_ml_kem_mlkem1024_portable_encapsulate(&pk_value, coins);
+         memcpy(ciphertext->data, encap.fst.value, MLKEM1024_CIPHERTEXT_BYTES);
+         memcpy(secret->data, encap.snd, KYBER_SHARED_SECRET_BYTES);
++        PORT_SafeZero(&pk_value, sizeof(pk_value));
++        PORT_SafeZero(&encap, sizeof(encap));
+     } else if (params == params_kyber768_round3 || params == params_kyber768_round3_test_mode) {
+ #ifdef NSS_DISABLE_KYBER
+         PORT_SetError(SEC_ERROR_INVALID_ALGORITHM);
+         return SECFailure;
+ #else
+         pqcrystals_kyber768_ref_enc_derand(ciphertext->data, secret->data, pubkey->data, coins);
+ #endif
+     } else {
+         /* unreachable */
+         PORT_SetError(SEC_ERROR_LIBRARY_FAILURE);
+-        return SECFailure;
++        rv = SECFailure;
++        goto loser;
+     }
++loser:
++    if (coins == randbuf) {
++        PORT_SafeZero(randbuf, sizeof(randbuf));
++    }
++    /* manual max stack count 6700 */
++    BLAPI_CLEAR_STACK(10000);
+ 
+-    return SECSuccess;
++    return rv;
+ }
+ 
+ SECStatus
+ Kyber_Decapsulate(KyberParams params, const SECItem *privkey, const SECItem *ciphertext, SECItem *secret)
+ {
+     if (!valid_params(params)) {
+         PORT_SetError(SEC_ERROR_INVALID_ALGORITHM);
+         return SECFailure;

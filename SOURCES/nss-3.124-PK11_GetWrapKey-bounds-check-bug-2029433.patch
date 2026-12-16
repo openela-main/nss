@@ -1,0 +1,34 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794616232 28800
+#      Fri Nov 13 16:30:32 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID 7d9af78c4ac515f8ec35f3de857a425575461cac
+# Parent  d48f21209fa5d568ee100a884cc40989ddb8160c
+nss-3.124-PK11_GetWrapKey-bounds-check-bug-2029433.patch
+
+diff --git a/lib/pk11wrap/pk11skey.c b/lib/pk11wrap/pk11skey.c
+--- a/lib/pk11wrap/pk11skey.c
++++ b/lib/pk11wrap/pk11skey.c
+@@ -366,17 +366,20 @@ PK11_SymKeyFromHandle(PK11SlotInfo *slot
+ PK11SymKey *
+ PK11_GetWrapKey(PK11SlotInfo *slot, int wrap, CK_MECHANISM_TYPE type,
+                 int series, void *wincx)
+ {
+     PK11SymKey *symKey = NULL;
+     CK_OBJECT_HANDLE keyHandle;
+ 
+     PK11_EnterSlotMonitor(slot);
+-    if (slot->series != series ||
++    /* refKeys is a fixed-size array; bounds-check wrap to match
++     * PK11_SetWrapKey. */
++    if (wrap < 0 || (size_t)wrap >= PR_ARRAY_SIZE(slot->refKeys) ||
++        slot->series != series ||
+         slot->refKeys[wrap] == CK_INVALID_HANDLE) {
+         PK11_ExitSlotMonitor(slot);
+         return NULL;
+     }
+ 
+     if (type == CKM_INVALID_MECHANISM) {
+         type = slot->wrapMechanism;
+     }

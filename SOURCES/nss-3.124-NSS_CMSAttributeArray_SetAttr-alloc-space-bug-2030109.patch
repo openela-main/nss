@@ -1,0 +1,40 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794616239 28800
+#      Fri Nov 13 16:30:39 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID e5d24f5f7c1fba8ff48d2985498b44147154a440
+# Parent  f0697bbebbc95c67ee26710adf5adc35eec2f5cf
+nss-3.124-NSS_CMSAttributeArray_SetAttr-alloc-space-bug-2030109.patch
+
+diff --git a/lib/smime/cmsattr.c b/lib/smime/cmsattr.c
+--- a/lib/smime/cmsattr.c
++++ b/lib/smime/cmsattr.c
+@@ -407,17 +407,27 @@ NSS_CMSAttributeArray_SetAttr(PLArenaPoo
+         if (attr == NULL)
+             goto loser;
+         /* and add it to the list */
+         if (NSS_CMSArray_Add(poolp, (void ***)attrs, (void *)attr) != SECSuccess)
+             goto loser;
+     } else {
+         /* found, shove it in */
+         /* XXX we need a decent memory model @#$#$!#!!! */
++        if (attr->values == NULL || attr->values[0] == NULL) {
++            /* The existing values array may be NULL or hold only the NULL
++             * terminator (e.g. decoded from an empty SET). Allocate a fresh,
++             * NULL-terminated two-slot array so encoders can safely walk it. */
++            SECItem **values = PORT_ArenaZNewArray(poolp, SECItem *, 2);
++            if (values == NULL)
++                goto loser;
++            attr->values = values;
++        }
+         attr->values[0] = value;
++        attr->values[1] = NULL;
+         attr->encoded = encoded;
+     }
+ 
+     PORT_ArenaUnmark(poolp, mark);
+     return SECSuccess;
+ 
+ loser:
+     PORT_ArenaRelease(poolp, mark);

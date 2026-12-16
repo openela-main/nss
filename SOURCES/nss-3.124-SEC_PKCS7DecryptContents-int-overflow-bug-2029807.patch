@@ -1,0 +1,49 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794616238 28800
+#      Fri Nov 13 16:30:38 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID c7f6ca77a505ef1ae3ab3c080d5a103c4454cacb
+# Parent  e8ed2b5587a58de0d635e66b0d13bdeb1a6b46d1
+nss-3.124-SEC_PKCS7DecryptContents-int-overflow-bug-2029807.patch
+
+diff --git a/lib/pkcs7/p7common.c b/lib/pkcs7/p7common.c
+--- a/lib/pkcs7/p7common.c
++++ b/lib/pkcs7/p7common.c
+@@ -601,25 +601,30 @@ SEC_PKCS7DecryptContents(PLArenaPool *po
+     if (cx == NULL) {
+         rv = SECFailure;
+         goto loser;
+     }
+ 
+     rv = PK11_CipherOp((PK11Context *)cx, dest->data, (int *)(&dest->len),
+                        (int)(src->len + 64), src->data, (int)src->len);
+     PK11_DestroyContext((PK11Context *)cx, PR_TRUE);
++    /* PK11_CipherOp may leave dest->len at 0; bail out before the padding
++     * check so dest->len - 1 does not underflow. */
++    if (rv != SECSuccess) {
++        goto loser;
++    }
+ 
+     bs = PK11_GetBlockSize(cryptoMechType, c_param);
+     if (bs) {
+-        /* check for proper badding in block algorithms.  this assumes
+-         * RC2 cbc or a DES cbc variant.  and the padding is thus defined
+-         */
+-        if (((int)dest->data[dest->len - 1] <= bs) &&
+-            ((int)dest->data[dest->len - 1] > 0)) {
+-            dest->len -= (int)dest->data[dest->len - 1];
++        /* Check for proper PKCS#7 padding: the last byte gives the number of
++         * pad bytes, which must be in [1, bs]. */
++        unsigned int pad = dest->data[dest->len - 1];
++        if ((dest->len >= (unsigned int)bs) &&
++            pad >= 1 && pad <= (unsigned int)bs) {
++            dest->len -= pad;
+         } else {
+             rv = SECFailure;
+             /* set an error ? */
+         }
+     }
+ 
+ loser:
+     /* let success fall through */
