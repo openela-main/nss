@@ -3,7 +3,7 @@
 # NOTE: To avoid NVR clashes of nspr* packages:
 # - reset %%{nspr_release} to 1, when updating %%{nspr_version}
 # - increment %%{nspr_version}, when updating the NSS part only
-%global baserelease 5
+%global baserelease 7
 %global nss_release %baserelease
 # use "%%global nspr_release %%[%%baserelease+n]" to handle offsets when
 # release number between nss and nspr are different. This typically
@@ -150,6 +150,7 @@ Source101:        nspr-config.xml
 Patch4:           iquote.patch
 Patch12:          nss-signtool-format.patch
 Patch20:          nss-3.101-extend-db-dump-time.patch
+Patch21:          nss-extend-sdr-time.patch
 
 # connect our shared library to the build root loader flags (needed for -relro)
 Patch31:          nss-dso-ldflags.patch
@@ -193,15 +194,60 @@ Patch70:          nss-3.124-add-ml-kem-key-size-mech-info.patch
 Patch71:          nss-3.124-fix-pub-key-import-encapsulate.patch
 Patch72:          nss-3.124-ml-kem-alias-fix.patch
 
+#
+Patch73:          nss-3.124-add-encap-decap-to-attr-flags.patch
+
+# FIPS fixes that have not been upstreamed
+Patch74:          nss-3.124-mlkem-mldsa-post.patch
+Patch75:          nss-3.124-fix-pkix-policy-issues.patch
+Patch76:          nss-3.124-validation-only-when-system-fips.patch
+Patch77:          nss-3.124-mlkem-clear-variables.patch
+
+#selected upstream bug fixes not in nss-3.124 or nss-3.125
+Patch78:          nss-3.124-fix-RSA-privkey-export-bug-2072045.patch
+Patch79:          nss-3.125-drbg-reseed-after-fork.patch
+
+#selected security and bug fixed for nss-3.125
+patch80:          nss-3.124-limit-CMS-recursing-bug-2023208.patch
+patch81:          nss-3.124-CERT_MergeExtension-NULL-ptr-bug-2030561.patch
+patch82:          nss-3.124-CERT_DecodeAVAValue-int-overflow-bug-2028954.patch
+patch83:          nss-3.124-PK11_GetWrapKey-bounds-check-bug-2029433.patch
+patch84:          nss-3.124-AESKeyWrap_EncryptKWP-int-overflow-bug-2029407.patch
+patch85:          nss-3.124-UpdateBase64Decoder-int-overflow-bug-2027376.patch
+patch86:          nss-3.124-PK11_TraverseCertsForNicknameInSlot-reject-empty-nickname-bug-2027349.patch
+patch87:          nss-3.124-validate-ECParams-bug-2027346.patch
+patch88:          nss-3.124-ssl_CallCustomExtensionSenders-int-overflow-bug-2027373.patch
+patch89:          nss-3.124-tls13_HkdfExpandLabelGeneral-int-overflow-bug-2027371.patch
+patch90:          nss-3.124-PK11_UnwrapPrivKey-bound-usageCount-bug-2027362.patch
+patch91:          nss-3.124-set-tail-pointer-in-slotlist-bug-2027364.patch
+patch92:          nss-3.124-clear-sec_ci_sid-bug-2030102.patch
+patch93:          nss-3.124-sftk_IsSafePrime-reject-empty-SECItem-bug-2029453.patch
+patch94:          nss-3.124-IKE-PRF-int-overflow-bug-2029796.patch
+patch95:          nss-3.124-NSS_CMSArray_Sort-drop-companion-arrays-bug-2029797.patch
+patch96:          nss-3.124-SEC_PKCS7DecryptContents-int-overflow-bug-2029807.patch
+patch97:          nss-3.124-IKE-PRFp-int-overflow-bug-202990.patch
+patch98:          nss-3.124-NSS_CMSAttributeArray_SetAttr-alloc-space-bug-2030109.patch
+patch99:          nss-3.124-CKA_CERTIFICATE_TYPE-validate-len-bug-2030563.patch
+patch100:         nss-3.124-PrepareBitStringForEncoding-bound-input-bug-2030566.patch
+patch101:         nss-3.124-PK11_TraverseCertsForNicknameInSlot-bound-input-bug-2027325.patch
+patch102:         nss-3.124-CMS_AuthEnvelopedData-fix-bug-2037078.patch
+patch103:         nss-3.124-fix-session-crash-bug-1767921.patch
+patch104:         nss-3.124-lowpbe-int-overflow-bug-205472.patch
+patch105:         nss-3.124-pk11_GetPBECryptoMechanism-validate-GCM-bug-2054697.patch
+patch106:         nss-3.124-PK11_Digest-HMAC-trunctation-bug-2054695.patch
+patch107:         nss-3.124-sec_pkcs5_rc2-validate-input-bug-2054616.patch
+patch108:         nss-3.124-sftk_doMACInit-fix-setup-bug-2082027.patch
+patch109:         nss-3.124-sftk_MAC_Init-initialize-context-bug-2082077.patch
+
 # NSS reverse patches
 # no longer need this patch because all the builtins are
 # handled by p11kit and ca-certifiates.
 #Patch300:         nss-3.79-distrusted-certs.patch
 
-Patch100:         nspr-config-pc.patch
-Patch101:         nspr-gcc-atomics.patch
+Patch200:         nspr-config-pc.patch
+Patch201:         nspr-gcc-atomics.patch
 # https://bugzilla.mozilla.org/show_bug.cgi?id=1769293
-Patch110:         nspr-4.36-fix-coverity-loop-issue.patch
+Patch210:         nspr-4.36-fix-coverity-loop-issue.patch
 
 %description
 Network Security Services (NSS) is a set of libraries designed to
@@ -357,15 +403,15 @@ Header files for doing development with the Netscape Portable Runtime.
 %setup -q -T -b 0 -n %{name}-%{nss_archive_version}
 cp ./nspr/config/nspr-config.in ./nspr/config/nspr-config-pc.in
 
-%patch -P 100 -p0 -b .flags
+%patch -P 200 -p0 -b .flags
 pushd nspr
-%autopatch -p 1 -m 101 -M 299
+%autopatch -p 1 -m 201 -M 299
 popd
 
 tar xvf %{SOURCE29}
 
 pushd nss
-%autopatch -p1 -M 99
+%autopatch -p1 -M 199
 popd
 
 # copy the fips_algorithms.h for this release
@@ -641,7 +687,7 @@ export NSS_DISABLE_DEPRECATED_SEED=1
 export NSS_DISABLE_DSA=1
 export NSS_DISABLE_KYBER=1
 export NSS_ENABLE_ML_DSA=1
-export NSS_ENABLE_CRMF=1
+export NSS_CYCLES="standard pkix threadunsafe"
 
 %ifnarch noarch
 %if 0%{__isa_bits} == 64
@@ -697,6 +743,13 @@ find ./nss/tests -type f |\
   xargs -l perl -pi -e "s/\bselfserv\b/$RANDSERV/g" ||:
 
 killall $RANDSERV || :
+
+# riscv64 hardware needs some extra time to complete the tests.
+# Make all timeouts 3x the default value
+%ifarch riscv64
+export NSS_DB_DUMP_TIME=15
+export NSS_SDR_TIME=3
+%endif
 
 rm -rf ./tests_results
 pushd nss/tests
@@ -1175,6 +1228,15 @@ fi
 
 
 %changelog
+* Tue Nov 17 2026 Bob Relyea <rrelyea@redhat.com> - 3.124.0-7
+- pick up selected upstream bug fixes
+- pick up missing FIPS fixes
+- pick up selected upstream bug and security fixed from nss-3.125
+- pick up selected upstream bug and security fixed from nss-3.125.1
+
+* Wed Sep 16 2026 Andrea Bolognani <abologna@redhat.com> - 3.124.0-6
+- Fix riscv64 build (increase test tolerance)
+
 * Mon Jun 22 2026 Bob Relyea <rrelyea@redhat.com> - 3.124.0-5
 - full fix to pss issues
 

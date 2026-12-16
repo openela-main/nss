@@ -1,0 +1,14 @@
+diff -Naur ./tests/sdr/sdr.sh.orig ./tests/sdr/sdr.sh
+--- ./tests/sdr/sdr.sh.orig	2026-09-16 21:52:11.374516892 +0200
++++ ./tests/sdr/sdr.sh	2026-09-16 21:59:08.854055154 +0200
+@@ -162,7 +162,9 @@ sdr_main()
+   RARRAY=($dtime)
+   TIMEARRAY=(${RARRAY[1]//./ })
+   echo "${TIMEARRAY[0]} seconds"
+-  html_msg ${TIMEARRAY[0]} 0 "pwdecrypt no time regression"
++  test ${TIMEARRAY[0]} -lt ${NSS_SDR_TIME-1}
++  ret=$?
++  html_msg ${ret} 0 "pwdecrypt no time regression"
+   export NSS_MAX_MP_PBE_ITERATION_COUNT=$OLD_MAX_PBE_ITERATIONS
+ }
+ 

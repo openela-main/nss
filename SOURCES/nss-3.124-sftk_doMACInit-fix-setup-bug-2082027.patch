@@ -1,0 +1,61 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794937961 28800
+#      Tue Nov 17 09:52:41 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID 57cfb999217002b35de76f0243a9a83146227b65
+# Parent  6d23eefd153d6ac3a999e7e4b6ea2a88a677316d
+nss-3.124-sftk_doMACInit-fix-setup-bug-2082027.patch
+
+diff --git a/lib/softoken/pkcs11c.c b/lib/softoken/pkcs11c.c
+--- a/lib/softoken/pkcs11c.c
++++ b/lib/softoken/pkcs11c.c
+@@ -2246,39 +2246,39 @@ sftk_doMACInit(CK_MECHANISM_TYPE mech, S
+     PRBool isFIPS = sftk_isFIPS(key->slot->slotID);
+ 
+     /* Set up the initial context. */
+     crv = sftk_MAC_Create(mech, key, &context);
+     if (crv != CKR_OK) {
+         return crv;
+     }
+ 
+-    session->hashInfo = context;
+-    session->multi = PR_TRUE;
+-
+     /* Required by FIPS 198 Section 4. Delay this check until after the MAC
+      * has been initialized to steal the output size of the MAC. */
+     if (isFIPS && (mac_size < 4 || mac_size < context->mac_size / 2)) {
+         sftk_MAC_DestroyContext(context, PR_TRUE);
+         return CKR_BUFFER_TOO_SMALL;
+     }
+ 
+-    /* Configure our helper functions appropriately. Note that these casts
+-     * ignore the return values. */
+-    session->hashUpdate = SFTKHash_sftk_MAC_Update;
+-    session->end = SFTKHash_sftk_MAC_End;
+-    session->hashdestroy = SFTKHash_sftk_MAC_DestroyContext;
+-
+     intpointer = PORT_New(CK_ULONG);
+     if (intpointer == NULL) {
+         sftk_MAC_DestroyContext(context, PR_TRUE);
+         return CKR_HOST_MEMORY;
+     }
+     *intpointer = mac_size;
++
+     session->cipherInfo = intpointer;
++    session->hashInfo = context;
++    session->multi = PR_TRUE;
++
++    /* Configure our helper functions appropriately. Note that these casts
++     * ignore the return values. */
++    session->hashUpdate = SFTKHash_sftk_MAC_Update;
++    session->end = SFTKHash_sftk_MAC_End;
++    session->hashdestroy = SFTKHash_sftk_MAC_DestroyContext;
+ 
+     /* Since we're only "hashing", copy the result from session->end to the
+      * caller using sftk_SignCopy. */
+     session->update = sftk_SignCopy;
+     session->verify = sftk_HMACCmp;
+     session->destroy = sftk_Space;
+ 
+     session->maxLen = context->mac_size;

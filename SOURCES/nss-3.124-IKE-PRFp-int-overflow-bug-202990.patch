@@ -1,0 +1,58 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794616238 28800
+#      Fri Nov 13 16:30:38 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID f0697bbebbc95c67ee26710adf5adc35eec2f5cf
+# Parent  c7f6ca77a505ef1ae3ab3c080d5a103c4454cacb
+nss-3.124-IKE-PRFp-int-overflow-bug-202990.patch
+
+diff --git a/lib/softoken/sftkike.c b/lib/softoken/sftkike.c
+--- a/lib/softoken/sftkike.c
++++ b/lib/softoken/sftkike.c
+@@ -784,16 +784,22 @@ sftk_ike1_appendix_b_prf(CK_SESSION_HAND
+      * new keys (salted with our seed data and our gxy key), so we want to
+      * run through our algorithm */
+     if ((!quickMode) && (keySize <= inKey->attrib.ulValueLen)) {
+         return sftk_forceAttribute(outKey, CKA_VALUE,
+                                    inKey->attrib.pValue, keySize);
+     }
+ 
+     outKeySize = PR_ROUNDUP(keySize, macSize);
++    /* Reject if PR_ROUNDUP overflowed 32-bit unsigned arithmetic, which
++     * would yield an undersized allocation for the loop below. */
++    if (outKeySize < keySize) {
++        crv = CKR_KEY_SIZE_RANGE;
++        goto fail;
++    }
+     outKeyData = PORT_Alloc(outKeySize);
+     if (outKeyData == NULL) {
+         crv = CKR_HOST_MEMORY;
+         goto fail;
+     }
+ 
+     /*
+      * this loop generates on block of the prf, basically
+@@ -926,16 +932,22 @@ sftk_ike_prf_plus_raw(CK_SESSION_HANDLE 
+             crv = CKR_KEY_HANDLE_INVALID;
+             goto fail;
+         }
+     } else if (params->ulSeedDataLen == 0) {
+         crv = CKR_ARGUMENTS_BAD;
+         goto fail;
+     }
+     macSize = prf_length(&context);
++    /* RFC 7296 limits prf+ to 255 blocks; enforcing this up front also
++     * prevents 32-bit overflow in PR_ROUNDUP below. */
++    if (keySize > 255 * macSize) {
++        crv = CKR_KEY_SIZE_RANGE;
++        goto fail;
++    }
+     outKeySize = PR_ROUNDUP(keySize, macSize);
+     outKeyData = PORT_Alloc(outKeySize);
+     if (outKeyData == NULL) {
+         crv = CKR_HOST_MEMORY;
+         goto fail;
+     }
+ 
+     /*

@@ -1,0 +1,59 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794616232 28800
+#      Fri Nov 13 16:30:32 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID d48f21209fa5d568ee100a884cc40989ddb8160c
+# Parent  f8829189cde5ffe8bac2cfe3a751f2f8ab9b0db6
+nss-3.124-CERT_DecodeAVAValue-int-overflow-bug-2028954.patch
+
+diff --git a/lib/certdb/secname.c b/lib/certdb/secname.c
+--- a/lib/certdb/secname.c
++++ b/lib/certdb/secname.c
+@@ -3,16 +3,17 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ #include "cert.h"
+ #include "secoid.h"
+ #include "secder.h" /* XXX remove this when remove the DERTemplates */
+ #include "secasn1.h"
+ #include "secitem.h"
+ #include <stdarg.h>
++#include <limits.h>
+ #include "secerr.h"
+ #include "certi.h"
+ 
+ static const SEC_ASN1Template cert_AVATemplate[] = {
+     { SEC_ASN1_SEQUENCE, 0, NULL, sizeof(CERTAVA) },
+     { SEC_ASN1_OBJECT_ID, offsetof(CERTAVA, type) },
+     { SEC_ASN1_ANY, offsetof(CERTAVA, value) },
+     { 0 }
+@@ -647,19 +648,28 @@ CERT_DecodeAVAValue(const SECItem *derAV
+     PORT_InitCheapArena(&tmpArena, DER_DEFAULT_CHUNKSIZE);
+     if (SEC_QuickDERDecodeItem(&tmpArena.arena, &avaValue, theTemplate,
+                                derAVAValue) != SECSuccess) {
+         PORT_DestroyCheapArena(&tmpArena);
+         return NULL;
+     }
+ 
+     if (convert != conv_none) {
++        if (avaValue.len > UINT_MAX / 3) {
++            PORT_DestroyCheapArena(&tmpArena);
++            PORT_SetError(SEC_ERROR_INVALID_AVA);
++            return NULL;
++        }
+         unsigned int utf8ValLen = avaValue.len * 3;
+         unsigned char *utf8Val =
+             (unsigned char *)PORT_ArenaZAlloc(&tmpArena.arena, utf8ValLen);
++        if (!utf8Val) {
++            PORT_DestroyCheapArena(&tmpArena);
++            return NULL;
++        }
+ 
+         switch (convert) {
+             case conv_ucs4:
+                 if (avaValue.len % 4 != 0 ||
+                     !PORT_UCS4_UTF8Conversion(PR_FALSE, avaValue.data,
+                                               avaValue.len, utf8Val, utf8ValLen,
+                                               &utf8ValLen)) {
+                     PORT_DestroyCheapArena(&tmpArena);

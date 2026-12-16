@@ -1,0 +1,31 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794606825 28800
+#      Fri Nov 13 13:53:45 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID 9618d7061b18c1f8aab29bdf8fd5fd8a72840a32
+# Parent  4b26cd30a3b3ce1df266506e9d57978bf6e43560
+nss-3.124-validation-only-when-system-fips.patch
+
+diff --git a/lib/softoken/pkcs11.c b/lib/softoken/pkcs11.c
+--- a/lib/softoken/pkcs11.c
++++ b/lib/softoken/pkcs11.c
+@@ -3438,17 +3438,17 @@ SFTK_SlotInit(char *configdir, char *upd
+ 
+     /* call the reinit code to set everything that changes between token
+      * init calls */
+     crv = SFTK_SlotReInit(slot, configdir, updatedir, updateID,
+                           params, moduleIndex);
+     if (crv != CKR_OK) {
+         goto loser;
+     }
+-    if (sftk_isFIPS(slotID)) {
++    if (sftk_isFIPS(slotID) && NSS_GetSystemFIPSEnabled()) {
+         crv = sftk_CreateValidationObjects(slot);
+         if (crv != CKR_OK) {
+             goto loser;
+         }
+     }
+     crv = sftk_RegisterSlot(slot, moduleIndex);
+     if (crv != CKR_OK) {
+         goto loser;

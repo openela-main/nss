@@ -1,0 +1,180 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794606478 28800
+#      Fri Nov 13 13:47:58 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID 4b26cd30a3b3ce1df266506e9d57978bf6e43560
+# Parent  c85110e0f7ba48ef44c9b535a9c3bccf78f8416d
+nss-3.124-fix-pkix-policy-issues.patch
+
+diff --git a/lib/libpkix/pkix/checker/pkix_policychecker.c b/lib/libpkix/pkix/checker/pkix_policychecker.c
+--- a/lib/libpkix/pkix/checker/pkix_policychecker.c
++++ b/lib/libpkix/pkix/checker/pkix_policychecker.c
+@@ -4,16 +4,20 @@
+ /*
+  * pkix_policychecker.c
+  *
+  * Functions for Policy Checker
+  *
+  */
+ #include "pkix_policychecker.h"
+ 
++#define PKIX_POLICY_MAX_POLICIES_PER_CERT   128
++#define PKIX_POLICY_MAX_MAPPINGS_PER_CERT   256
++#define PKIX_POLICY_MAX_TREE_NODES          4096
++
+ /* --Forward declarations----------------------------------------------- */
+ 
+ static PKIX_Error *
+ pkix_PolicyChecker_MakeSingleton(
+         PKIX_PL_Object *listItem,
+         PKIX_Boolean immutability,
+         PKIX_List **pList,
+         void *plContext);
+@@ -497,16 +501,17 @@ pkix_PolicyCheckerState_Create(
+          * ANY_POLICY, begin with a pointer to the root node.
+          */
+         PKIX_INCREF(policyNode);
+         checkerState->anyPolicyNodeAtBottom = policyNode;
+ 
+         checkerState->newAnyPolicyNode = NULL;
+ 
+         checkerState->mappedPolicyOIDs = NULL;
++        checkerState->policyTreeNodeCount = 1;
+ 
+         *pCheckerState = checkerState;
+         checkerState = NULL;
+ 
+ cleanup:
+ 
+         PKIX_DECREF(checkerState);
+ 
+@@ -1038,19 +1043,22 @@ pkix_PolicyChecker_Spawn(
+                         PKIX_OBJECTEQUALSFAILED);
+ 
+                 if (match) {
+                         PKIX_DECREF(state->newAnyPolicyNode);
+                         PKIX_INCREF(childNode);
+                         state->newAnyPolicyNode = childNode;
+                 }
+         }
+-
++        if (state->policyTreeNodeCount >= PKIX_POLICY_MAX_TREE_NODES) {
++                PKIX_ERROR(PKIX_CERTCHAINFAILSCERTIFICATEPOLICYVALIDATION);
++        }
+         PKIX_CHECK(pkix_PolicyNode_AddToParent(parent, childNode, plContext),
+                 PKIX_POLICYNODEADDTOPARENTFAILED);
++        state->policyTreeNodeCount++;
+ 
+         PKIX_CHECK(PKIX_PL_Object_InvalidateCache
+                 ((PKIX_PL_Object *)state, plContext),
+                 PKIX_OBJECTINVALIDATECACHEFAILED);
+ 
+ cleanup:
+         PKIX_DECREF(childNode);
+         PKIX_DECREF(expectedSet);
+@@ -2327,16 +2335,22 @@ pkix_PolicyChecker_Check(
+          */
+         if (state->certsProcessed != (state->numCerts - 1)) {
+                 PKIX_CHECK(PKIX_PL_Cert_GetPolicyMappings
+                         (cert, &policyMaps, plContext),
+                         PKIX_CERTGETPOLICYMAPPINGSFAILED);
+         }
+ 
+         if (policyMaps) {
++                PKIX_UInt32 numMaps = 0;
++                PKIX_CHECK(PKIX_List_GetLength(policyMaps, &numMaps, plContext),
++                        PKIX_LISTGETLENGTHFAILED);
++                if (numMaps > PKIX_POLICY_MAX_MAPPINGS_PER_CERT) {
++                        PKIX_ERROR(PKIX_CERTCHAINFAILSCERTIFICATEPOLICYVALIDATION);
++                }
+ 
+                 PKIX_CHECK(pkix_PolicyChecker_MapContains
+                         (policyMaps, state->anyPolicyOID, &result, plContext),
+                         PKIX_POLICYCHECKERMAPCONTAINSFAILED);
+ 
+                 if (result) {
+                         PKIX_ERROR(PKIX_INVALIDPOLICYMAPPINGINCLUDESANYPOLICY);
+                 }
+@@ -2356,16 +2370,19 @@ pkix_PolicyChecker_Check(
+             PKIX_CHECK(PKIX_PL_Cert_GetPolicyInformation
+                 (cert, &certPolicyInfos, plContext),
+                 PKIX_CERTGETPOLICYINFORMATIONFAILED);
+ 
+             if (certPolicyInfos) {
+                 PKIX_CHECK(PKIX_List_GetLength
+                         (certPolicyInfos, &numPolicies, plContext),
+                         PKIX_LISTGETLENGTHFAILED);
++                if (numPolicies > PKIX_POLICY_MAX_POLICIES_PER_CERT) {
++                        PKIX_ERROR(PKIX_CERTCHAINFAILSCERTIFICATEPOLICYVALIDATION);
++                }
+             }
+ 
+             if (numPolicies > 0) {
+ 
+                 PKIX_CHECK(PKIX_PL_Cert_AreCertPoliciesCritical
+                         (cert, &(state->certPoliciesCritical), plContext),
+                         PKIX_CERTARECERTPOLICIESCRITICALFAILED);
+ 
+diff --git a/lib/libpkix/pkix/checker/pkix_policychecker.h b/lib/libpkix/pkix/checker/pkix_policychecker.h
+--- a/lib/libpkix/pkix/checker/pkix_policychecker.h
++++ b/lib/libpkix/pkix/checker/pkix_policychecker.h
+@@ -43,16 +43,17 @@ struct PKIX_PolicyCheckerStateStruct{
+         /*
+          * The following variables do not survive from one
+          * certificate to the next. They are needed at each
+          * level of recursive routines, any by placing them
+          * in the state object we can pass fewer arguments.
+          */
+         PKIX_Boolean certPoliciesCritical;
+         PKIX_List *mappedPolicyOIDs;
++        PKIX_UInt32 policyTreeNodeCount;
+ };
+ 
+ PKIX_Error *
+ pkix_PolicyChecker_Initialize(
+         PKIX_List *initialPolicies,
+         PKIX_Boolean policyQualifiersRejected,
+         PKIX_Boolean initialPolicyMappingInhibit,
+         PKIX_Boolean initialExplicitPolicy,
+diff --git a/lib/libpkix/pkix_pl_nss/pki/pkix_pl_cert.c b/lib/libpkix/pkix_pl_nss/pki/pkix_pl_cert.c
+--- a/lib/libpkix/pkix_pl_nss/pki/pkix_pl_cert.c
++++ b/lib/libpkix/pkix_pl_nss/pki/pkix_pl_cert.c
+@@ -350,17 +350,17 @@ pkix_pl_Cert_DecodePolicyMapping(
+         /* create a List of CertPolicyMap Objects */
+         PKIX_CHECK(PKIX_List_Create(&maps, plContext),
+                 PKIX_LISTCREATEFAILED);
+ 
+         /*
+          * Traverse the CERTCertificatePolicyMappings structure,
+          * building each CertPolicyMap object in turn
+          */
+-        do {
++        while (*policyMaps != NULL) {
+                 CERTPolicyMap *policyMap = *policyMaps;
+ 
+                 /* create the OID for the issuer Domain Policy */
+                 PKIX_CHECK(PKIX_PL_OID_CreateBySECItem
+                         (&policyMap->issuerDomainPolicy,
+                          &issuerDomainOID, plContext),
+                         PKIX_OIDCREATEFAILED);
+ 
+@@ -383,17 +383,17 @@ pkix_pl_Cert_DecodePolicyMapping(
+                         (maps, (PKIX_PL_Object *)certPolicyMap, plContext),
+                         PKIX_LISTAPPENDITEMFAILED);
+ 
+                 PKIX_DECREF(issuerDomainOID);
+                 PKIX_DECREF(subjectDomainOID);
+                 PKIX_DECREF(certPolicyMap);
+ 
+                 policyMaps++;
+-        } while (*policyMaps != NULL);
++        }
+ 
+         PKIX_CHECK(PKIX_List_SetImmutable(maps, plContext),
+                 PKIX_LISTSETIMMUTABLEFAILED);
+ 
+         *pCertPolicyMaps = maps;
+         maps = NULL;
+ 
+ cleanup:

@@ -1,0 +1,110 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794937960 28800
+#      Tue Nov 17 09:52:40 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID 155794b72fb1da713f0c6277e56b61b8544aa37d
+# Parent  c9edc7e1adee63864495cf3e15ba3194dda2cf5a
+nss-3.124-lowpbe-int-overflow-bug-205472.patch
+
+diff --git a/lib/softoken/lowpbe.c b/lib/softoken/lowpbe.c
+--- a/lib/softoken/lowpbe.c
++++ b/lib/softoken/lowpbe.c
+@@ -1,12 +1,14 @@
+ /* This Source Code Form is subject to the terms of the Mozilla Public
+  * License, v. 2.0. If a copy of the MPL was not distributed with this
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
++#include <limits.h> /* for UINT_MAX */
++
+ #include "plarena.h"
+ 
+ #include "seccomon.h"
+ #include "secitem.h"
+ #include "secport.h"
+ #include "hasht.h"
+ #include "pkcs11t.h"
+ #include "blapi.h"
+@@ -114,16 +116,24 @@ nsspkcs5_PBKDF1(const SECHashObject *has
+ {
+     SECItem *hash = NULL, *pre_hash = NULL;
+     SECStatus rv = SECFailure;
+ 
+     if ((salt == NULL) || (pwd == NULL) || (iter < 0)) {
+         return NULL;
+     }
+ 
++    /* salt->len + pwd->len is used below to size pre_hash and is also copied
++     * out in two pieces; reject inputs where the sum would wrap so we can't
++     * under-allocate and then overflow the buffer. */
++    if (salt->len >= UINT_MAX - pwd->len) {
++        PORT_SetError(SEC_ERROR_INVALID_ARGS);
++        return NULL;
++    }
++
+     hash = (SECItem *)PORT_ZAlloc(sizeof(SECItem));
+     pre_hash = (SECItem *)PORT_ZAlloc(sizeof(SECItem));
+ 
+     if ((hash != NULL) && (pre_hash != NULL)) {
+         int i, ph_len;
+ 
+         ph_len = hashObj->length;
+         if ((salt->len + pwd->len) > hashObj->length) {
+@@ -325,19 +335,28 @@ static SECStatus
+ nsspkcs5_PBKDF2_F(const SECHashObject *hashobj, SECItem *pwitem, SECItem *salt,
+                   int iterations, unsigned int i, unsigned char *T)
+ {
+     int j;
+     HMACContext *cx = NULL;
+     unsigned int hLen = hashobj->length;
+     SECStatus rv = SECFailure;
+     unsigned char *last = NULL;
+-    unsigned int lastLength = salt->len + 4;
++    unsigned int lastLength;
+     unsigned int lastBufLength;
+ 
++    /* salt->len + 4 (the 4-byte block index is appended) must not wrap;
++     * otherwise lastBufLength would undersize the buffer that the
++     * PORT_Memcpy below fills with salt->len bytes. */
++    if (salt->len >= UINT_MAX - 4) {
++        PORT_SetError(SEC_ERROR_INVALID_ARGS);
++        goto loser;
++    }
++    lastLength = salt->len + 4;
++
+     cx = HMAC_Create(hashobj, pwitem->data, pwitem->len, PR_FALSE);
+     if (cx == NULL) {
+         goto loser;
+     }
+     PORT_Memset(T, 0, hLen);
+     lastBufLength = PR_MAX(lastLength, hLen);
+     last = PORT_Alloc(lastBufLength);
+     if (last == NULL) {
+@@ -459,18 +478,27 @@ nsspkcs5_PKCS12PBE(const SECHashObject *
+     B.data = D.data + D.len;
+ 
+     /* if all goes well, A will be returned, so don't use our temp arena */
+     A = SECITEM_AllocItem(NULL, NULL, c * hashLength);
+     if (A == NULL) {
+         goto loser;
+     }
+ 
++    if (salt->len >= UINT_MAX - bufferLength ||
++        pwitem->len >= UINT_MAX - bufferLength) {
++        PORT_SetError(SEC_ERROR_INVALID_ARGS);
++        goto loser;
++    }
+     SLen = NSSPBE_ROUNDUP(salt->len, bufferLength);
+     PLen = NSSPBE_ROUNDUP(pwitem->len, bufferLength);
++    if (SLen > UINT_MAX - PLen) {
++        PORT_SetError(SEC_ERROR_INVALID_ARGS);
++        goto loser;
++    }
+     I.len = SLen + PLen;
+     I.data = (unsigned char *)PORT_ArenaZAlloc(arena, I.len);
+     if (I.data == NULL) {
+         goto loser;
+     }
+ 
+     /* S & P are only used to initialize I */
+     S = I.data;

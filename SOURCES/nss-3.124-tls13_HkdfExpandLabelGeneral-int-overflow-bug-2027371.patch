@@ -1,0 +1,31 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794616235 28800
+#      Fri Nov 13 16:30:35 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID f07a7cbcce3bf9e62061a329cc89674dda810d42
+# Parent  a1306bb94706098f8de10d1e2e596d4f0285da60
+nss-3.124-tls13_HkdfExpandLabelGeneral-int-overflow-bug-2027371.patch
+
+diff --git a/lib/ssl/tls13hkdf.c b/lib/ssl/tls13hkdf.c
+--- a/lib/ssl/tls13hkdf.c
++++ b/lib/ssl/tls13hkdf.c
+@@ -160,17 +160,17 @@ tls13_HkdfExpandLabelGeneral(CK_MECHANIS
+         (variant == ssl_variant_stream) ? strlen(kLabelPrefixTls) : strlen(kLabelPrefixDtls);
+     const char *kLabelPrefix =
+         (variant == ssl_variant_stream) ? kLabelPrefixTls : kLabelPrefixDtls;
+ 
+     PORT_Assert(prk);
+     PORT_Assert(keyp);
+     if ((handshakeHashLen > 255) ||
+         (handshakeHash == NULL && handshakeHashLen > 0) ||
+-        (labelLen + kLabelPrefixLen > 255)) {
++        (labelLen > 255 - kLabelPrefixLen)) {
+         PORT_SetError(SEC_ERROR_INVALID_ARGS);
+         return SECFailure;
+     }
+ 
+     /*
+      *  [draft-ietf-tls-tls13-11] Section 7.1:
+      *
+      *  HKDF-Expand-Label(Secret, Label, HashValue, Length) =

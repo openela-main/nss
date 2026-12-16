@@ -1,0 +1,35 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794616235 28800
+#      Fri Nov 13 16:30:35 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID 08e62a105af8ed3f476e6af98c1a41d978cea865
+# Parent  f07a7cbcce3bf9e62061a329cc89674dda810d42
+nss-3.124-PK11_UnwrapPrivKey-bound-usageCount-bug-2027362.patch
+
+diff --git a/lib/pk11wrap/pk11obj.c b/lib/pk11wrap/pk11obj.c
+--- a/lib/pk11wrap/pk11obj.c
++++ b/lib/pk11wrap/pk11obj.c
+@@ -1238,16 +1238,22 @@ PK11_UnwrapPrivKey(PK11SlotInfo *slot, P
+     SECKEYPublicKey *pubKey = NULL;
+     int i;
+ 
+     if (!slot || !wrappedKey) {
+         PORT_SetError(SEC_ERROR_INVALID_ARGS);
+         return NULL;
+     }
+ 
++    if (usageCount < 0 ||
++        usageCount > (int)(PR_ARRAY_SIZE(keyTemplate) - 8)) {
++        PORT_SetError(SEC_ERROR_INVALID_ARGS);
++        return NULL;
++    }
++
+     if (idValue) {
+         ck_id = PK11_MakeIDFromPubKey(idValue);
+         if (!ck_id) {
+             return NULL;
+         }
+     }
+ 
+     PK11_SETATTRS(attrs, CKA_TOKEN, perm ? &cktrue : &ckfalse,

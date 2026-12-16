@@ -1,0 +1,159 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794937961 28800
+#      Tue Nov 17 09:52:41 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID e1d714bc99f4d17286494c7b6894436d7d3fb58a
+# Parent  26337d079ce76a269d3d4198bf3717bf8b19bce2
+nss-3.124-PK11_Digest-HMAC-trunctation-bug-2054695.patch
+
+diff --git a/gtests/pk11_gtest/pk11_hmac_unittest.cc b/gtests/pk11_gtest/pk11_hmac_unittest.cc
+--- a/gtests/pk11_gtest/pk11_hmac_unittest.cc
++++ b/gtests/pk11_gtest/pk11_hmac_unittest.cc
+@@ -50,16 +50,37 @@ class Pkcs11HmacTest : public ::testing:
+ 
+     ScopedPK11SymKey p11_key(PK11_ImportSymKey(
+         slot.get(), mech, PK11_OriginUnwrap, CKA_SIGN, &key, nullptr));
+     ASSERT_NE(nullptr, p11_key.get()) << err;
+ 
+     SECStatus rv = PK11_SignWithSymKey(p11_key.get(), mech, NULL, &out, &msg);
+     EXPECT_EQ(SECSuccess, rv) << err;
+     EXPECT_EQ(!vec.invalid, 0 == SECITEM_CompareItem(&out, &mac)) << err;
++
++    // Now verify the given mac using PK11_CreateContextBySymKey/PK11_Digest*
++    ScopedPK11SymKey p11_verify_key(PK11_ImportSymKey(
++        slot.get(), mech, PK11_OriginUnwrap, CKA_VERIFY, &key, nullptr));
++    ASSERT_NE(nullptr, p11_verify_key.get()) << err;
++
++    SECItem param = {siBuffer, nullptr, 0};
++    ScopedPK11Context verify_context(PK11_CreateContextBySymKey(
++        mech, CKA_VERIFY, p11_verify_key.get(), &param));
++    ASSERT_NE(nullptr, verify_context.get()) << err;
++
++    rv = PK11_DigestBegin(verify_context.get());
++    EXPECT_EQ(SECSuccess, rv) << err;
++
++    rv = PK11_DigestOp(verify_context.get(), msg.data, msg.len);
++    EXPECT_EQ(SECSuccess, rv) << err;
++
++    unsigned int unusedOutLen = 0;
++    rv = PK11_DigestFinal(verify_context.get(), mac.data, &unusedOutLen,
++                          mac.len);
++    EXPECT_EQ(!vec.invalid, SECSuccess == rv) << err;
+   }
+ };
+ 
+ TEST_P(Pkcs11HmacTest, WycheproofVectors) {
+   RunTestVector(std::get<0>(GetParam()), std::get<1>(GetParam()));
+ }
+ 
+ INSTANTIATE_TEST_SUITE_P(
+diff --git a/lib/softoken/pkcs11c.c b/lib/softoken/pkcs11c.c
+--- a/lib/softoken/pkcs11c.c
++++ b/lib/softoken/pkcs11c.c
+@@ -2204,20 +2204,33 @@ sftk_SignCopy(
+     if (outLength) {
+         *outLength = toCopy;
+     }
+     return SECSuccess;
+ }
+ 
+ /* Verify is just a compare for HMAC */
+ static SECStatus
+-sftk_HMACCmp(void *copyLen, const unsigned char *sig, unsigned int sigLen,
++sftk_HMACCmp(void *ctx, const unsigned char *sig, unsigned int sigLen,
+              const unsigned char *hash, unsigned int hashLen)
+ {
+-    if (NSS_SecureMemcmp(sig, hash, *(CK_ULONG *)copyLen) == 0) {
++    CK_ULONG compareLen = *(CK_ULONG *)ctx;
++    PORT_Assert(compareLen == hashLen);
++    if (compareLen != hashLen) {
++        PORT_SetError(SEC_ERROR_LIBRARY_FAILURE);
++        return SECFailure;
++    }
++
++    // Handle MAC truncation. NB: should the caller not wish to support
++    // truncation, it is their responsibility to ensure that the MAC has not
++    // been truncated.
++    if (compareLen > sigLen) {
++        compareLen = sigLen;
++    }
++    if (NSS_SecureMemcmp(sig, hash, compareLen) == 0) {
+         return SECSuccess;
+     }
+ 
+     PORT_SetError(SEC_ERROR_BAD_SIGNATURE);
+     return SECFailure;
+ }
+ 
+ /*
+@@ -2308,16 +2321,27 @@ static unsigned char ssl_pad_2[60] = {
+ static SECStatus
+ sftk_SSLMACSign(void *ctx, unsigned char *sig, unsigned int *sigLen,
+                 unsigned int maxLen, const unsigned char *hash, unsigned int hashLen)
+ {
+     SFTKSSLMACInfo *info = ctx;
+     unsigned char tmpBuf[SFTK_MAX_MAC_LENGTH];
+     unsigned int out;
+ 
++    PORT_Assert(info->macSize <= SFTK_MAX_MAC_LENGTH);
++    if (info->macSize > SFTK_MAX_MAC_LENGTH) {
++        PORT_SetError(SEC_ERROR_LIBRARY_FAILURE);
++        return SECFailure;
++    }
++
++    if (info->macSize > maxLen) {
++        PORT_SetError(SEC_ERROR_INVALID_ARGS);
++        return SECFailure;
++    }
++
+     info->begin(info->hashContext);
+     info->update(info->hashContext, info->key, info->keySize);
+     info->update(info->hashContext, ssl_pad_2, info->padSize);
+     info->update(info->hashContext, hash, hashLen);
+     info->end(info->hashContext, tmpBuf, &out, SFTK_MAX_MAC_LENGTH);
+     PORT_Memcpy(sig, tmpBuf, info->macSize);
+     PORT_Memset(tmpBuf, 0, info->macSize);
+     *sigLen = info->macSize;
+@@ -2328,24 +2352,40 @@ static SECStatus
+ sftk_SSLMACVerify(void *ctx, const unsigned char *sig, unsigned int sigLen,
+                   const unsigned char *hash, unsigned int hashLen)
+ {
+     SFTKSSLMACInfo *info = ctx;
+     unsigned char tmpBuf[SFTK_MAX_MAC_LENGTH];
+     unsigned int out;
+     int cmp;
+ 
++    PORT_Assert(info->macSize <= SFTK_MAX_MAC_LENGTH);
++    if (info->macSize > SFTK_MAX_MAC_LENGTH) {
++        PORT_SetError(SEC_ERROR_LIBRARY_FAILURE);
++        return SECFailure;
++    }
++
++    if (info->macSize > sigLen) {
++        PORT_SetError(SEC_ERROR_BAD_SIGNATURE);
++        return SECFailure;
++    }
++
+     info->begin(info->hashContext);
+     info->update(info->hashContext, info->key, info->keySize);
+     info->update(info->hashContext, ssl_pad_2, info->padSize);
+     info->update(info->hashContext, hash, hashLen);
+     info->end(info->hashContext, tmpBuf, &out, SFTK_MAX_MAC_LENGTH);
+     cmp = NSS_SecureMemcmp(sig, tmpBuf, info->macSize);
+     PORT_Memset(tmpBuf, 0, info->macSize);
+-    return (cmp == 0) ? SECSuccess : SECFailure;
++    if (cmp == 0) {
++        return SECSuccess;
++    }
++
++    PORT_SetError(SEC_ERROR_BAD_SIGNATURE);
++    return SECFailure;
+ }
+ 
+ /*
+  * common HMAC initalization routine
+  */
+ static CK_RV
+ sftk_doSSLMACInit(SFTKSessionContext *context, SECOidTag oid,
+                   SFTKObject *key, CK_ULONG mac_size)

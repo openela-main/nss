@@ -1,0 +1,34 @@
+# HG changeset patch
+# User Robert Relyea <rrelyea@redhat.com>
+# Date 1794616239 28800
+#      Fri Nov 13 16:30:39 2026 -0800
+# Branch NSS_3_124_BRANCH
+# Node ID 83e3b749a17f75fec7c7887adb49fe3d9dcf5377
+# Parent  e5d24f5f7c1fba8ff48d2985498b44147154a440
+nss-3.124-CKA_CERTIFICATE_TYPE-validate-len-bug-2030563.patch
+
+diff --git a/lib/dev/ckhelper.c b/lib/dev/ckhelper.c
+--- a/lib/dev/ckhelper.c
++++ b/lib/dev/ckhelper.c
+@@ -244,16 +244,21 @@ nssCKObject_IsTokenObjectTemplate(
+ static NSSCertificateType
+ nss_cert_type_from_ck_attrib(CK_ATTRIBUTE_PTR attrib)
+ {
+     CK_CERTIFICATE_TYPE ckCertType;
+     if (!attrib->pValue) {
+         /* default to PKIX */
+         return NSSCertificateType_PKIX;
+     }
++    /* The token controls ulValueLen; reject any size that cannot hold a
++     * full CK_CERTIFICATE_TYPE to avoid an out-of-bounds heap read. */
++    if (attrib->ulValueLen != sizeof(CK_CERTIFICATE_TYPE)) {
++        return NSSCertificateType_Unknown;
++    }
+     ckCertType = *((CK_ULONG *)attrib->pValue);
+     switch (ckCertType) {
+         case CKC_X_509:
+             return NSSCertificateType_PKIX;
+         default:
+             break;
+     }
+     return NSSCertificateType_Unknown;
