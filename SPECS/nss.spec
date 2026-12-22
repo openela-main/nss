@@ -3,7 +3,7 @@
 # NOTE: To avoid NVR clashes of nspr* packages:
 # - reset %%{nspr_release} to 1, when updating %%{nspr_version}
 # - increment %%{nspr_version}, when updating the NSS part only
-%global baserelease 7
+%global baserelease 8
 %global nss_release %baserelease
 # use "%%global nspr_release %%[%%baserelease+n]" to handle offsets when
 # release number between nss and nspr are different. This typically
@@ -238,6 +238,9 @@ patch106:         nss-3.124-PK11_Digest-HMAC-trunctation-bug-2054695.patch
 patch107:         nss-3.124-sec_pkcs5_rc2-validate-input-bug-2054616.patch
 patch108:         nss-3.124-sftk_doMACInit-fix-setup-bug-2082027.patch
 patch109:         nss-3.124-sftk_MAC_Init-initialize-context-bug-2082077.patch
+
+# CVE-2026-149235 upstream fix in NSS-3.134
+patch110:         nss-3.125-fix-ssl-write-ordering.patch
 
 # NSS reverse patches
 # no longer need this patch because all the builtins are
@@ -1228,6 +1231,9 @@ fi
 
 
 %changelog
+* Fri Dec 11 2026 Krenželok František <fkrenzel@redhat.com> - 3.124.0-8
+- fix for CVE-2026-149235
+
 * Tue Nov 17 2026 Bob Relyea <rrelyea@redhat.com> - 3.124.0-7
 - pick up selected upstream bug fixes
 - pick up missing FIPS fixes
