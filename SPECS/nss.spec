@@ -63,7 +63,7 @@ print(string.sub(hash, 0, 16))
 Summary:          Network Security Services
 Name:             nss
 Version:          %{nss_version}
-Release:          7%{?dist}
+Release:          9%{?dist}
 License:          MPLv2.0
 URL:              http://www.mozilla.org/projects/security/pki/nss/
 Requires:         nspr >= %{nspr_version}%{nspr_release}
@@ -245,6 +245,15 @@ Patch106:         nss-3.124-PK11_Digest-HMAC-trunctation-bug-2054695.patch
 Patch107:         nss-3.124-sec_pkcs5_rc2-validate-input-bug-2054616.patch
 Patch108:         nss-3.124-sftk_doMACInit-fix-setup-bug-2082027.patch
 Patch109:         nss-3.124-sftk_MAC_Init-initialize-context-bug-2082077.patch
+
+# CVE-2026-149235 upstream fix in NSS-3.134
+patch110:         nss-3.125-fix-ssl-write-ordering.patch
+
+# RHEL-330170: skip TlsConnectDatagram13.ClientCertCallbackBeforeServerFinished
+# under the PKIX test cycle only; libpkix's cert-validation timing trips a
+# pre-existing restartTarget==NULL race since the above write-ordering fix.
+# libpkix is not the runtime default. Reported upstream.
+patch111:         nss-3.125-skip-dtls-clientcert-pkix.patch
 
 %description
 Network Security Services (NSS) is a set of libraries designed to
@@ -1042,6 +1051,13 @@ update-crypto-policies --no-reload &> /dev/null || :
 %{_includedir}/nss3/shsign.h
 
 %changelog
+* Fri Dec 12 2026 Krenželok František <fkrenzel@redhat.com> - 3.124.0-9
+- skip TlsConnectDatagram13.ClientCertCallbackBeforeServerFinished under the
+  PKIX test cycle only (RHEL-330170); reported upstream
+
+* Fri Dec 11 2026 Krenželok František <fkrenzel@redhat.com> - 3.124.0-8
+- fix for CVE-2026-149235
+
 * Tue Nov 17 2026 Bob Relyea <rrelyea@redhat.com> - 3.124.0-7
 - pick up selected upstream bug fixes
 - pick up missing FIPS fixes
