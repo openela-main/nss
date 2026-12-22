@@ -1,4 +1,4 @@
-SOURCES/nss-3.124.tar.gz
-SOURCES/nss_compat_test_pkcs12.tar
 SOURCES/nspr-4.39.tar.gz
 SOURCES/nss-3.118-ml-dsa-unittests.patch
+SOURCES/nss-3.124.tar.gz
+SOURCES/nss_compat_test_pkcs12.tar

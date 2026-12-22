@@ -3,7 +3,7 @@
 # NOTE: To avoid NVR clashes of nspr* packages:
 # - reset %%{nspr_release} to 1, when updating %%{nspr_version}
 # - increment %%{nspr_version}, when updating the NSS part only
-%global baserelease 7
+%global baserelease 8
 %global nss_release %baserelease
 # release number between nss and nspr are different. This typically
 # happens with a new version of nss was release, but nspr was not updated
@@ -248,6 +248,9 @@ Patch200:         nspr-config-pc.patch
 Patch201:         nspr-gcc-atomics.patch
 # https://bugzilla.mozilla.org/show_bug.cgi?id=1769293
 Patch210:         nspr-4.36-fix-coverity-loop-issue.patch
+
+# CVE-2026-149235 upstream fix in NSS-3.134
+patch110:         nss-3.125-fix-ssl-write-ordering.patch
 
 # NSS reverse patches
 # no longer need this patch because all the builtins are
@@ -1243,6 +1246,9 @@ update-crypto-policies &> /dev/null || :
 
 
 %changelog
+* Fri Dec 11 2026 Krenželok František <fkrenzel@redhat.com> - 3.124.0-8
+- fix for CVE-2026-149235
+
 * Tue Nov 17 2026 Bob Relyea <rrelyea@redhat.com> - 3.124.0-7
 - pick up selected upstream bug fixes
 - pick up missing FIPS fixes

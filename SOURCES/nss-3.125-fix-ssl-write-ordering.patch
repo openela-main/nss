@@ -1,0 +1,46 @@
+diff --git a/lib/ssl/ssl3con.c b/lib/ssl/ssl3con.c
+--- a/lib/ssl/ssl3con.c
++++ b/lib/ssl/ssl3con.c
+@@ -2731,20 +2731,18 @@
+     if (cwSpec) {
+         /* cwSpec can only be set for retransmissions of the DTLS handshake. */
+         PORT_Assert(IS_DTLS(ss) &&
+                     (ct == ssl_ct_handshake ||
+                      ct == ssl_ct_change_cipher_spec));
+-        spec = cwSpec;
+-    } else {
+-        spec = ss->ssl3.cwSpec;
+     }
+
+     while (nIn > 0) {
+         unsigned int written = 0;
+         PRInt32 sent;
+
+         ssl_GetSpecReadLock(ss);
++        spec = cwSpec ? cwSpec : ss->ssl3.cwSpec;
+         rv = ssl_ProtectNextRecord(ss, spec, ct, pIn, nIn, &written);
+         ssl_ReleaseSpecReadLock(ss);
+         if (rv != SECSuccess) {
+             goto loser;
+         }
+diff --git a/lib/ssl/tls13con.c b/lib/ssl/tls13con.c
+--- a/lib/ssl/tls13con.c
++++ b/lib/ssl/tls13con.c
+@@ -1231,16 +1231,16 @@
+      * a KeyUpdate with a pending write. */
+     rv = ssl3_FlushHandshake(ss, buffer ? ssl_SEND_FLAG_FORCE_INTO_BUFFER : 0);
+     if (rv != SECSuccess) {
+         goto loser; /* error code set by ssl3_FlushHandshake */
+     }
+-    ssl_ReleaseXmitBufLock(ss);
+
+     rv = tls13_UpdateTrafficKeys(ss, ssl_secret_write);
+     if (rv != SECSuccess) {
+         goto loser; /* error code set by tls13_UpdateTrafficKeys */
+     }
++    ssl_ReleaseXmitBufLock(ss);
+
+     return SECSuccess;
+
+ loser:
+     ssl_ReleaseXmitBufLock(ss);
